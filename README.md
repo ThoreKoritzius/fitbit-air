@@ -116,8 +116,8 @@ See the [core library guide](android/core/README.md) for the notification
 dispatcher, the warm link and what is not available yet.
 ## iOS prototype
 
-This branch adds an experimental iOS backend for `FitbitAir.tap()` and a small
-Flutter probe with a Shortcuts action. See [iOS build and hardware checks](doc/ios-prototype.md).
+This branch adds an experimental iOS backend for `FitbitAir.tap()` and an iOS
+runner for Air Relay with a Shortcuts action. See [iOS build and hardware checks](doc/ios-prototype.md).
 
 ## Architecture
 
