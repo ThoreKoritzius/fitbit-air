@@ -9,7 +9,12 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class GoldenGateDescriptorTest {
-    /** Run this class alone for a fresh process with no pre-existing native loop. */
+    @Test fun loopStartsAndHandlesMessages() {
+        BundledNativeLoader.initialize()
+        GoldenGate.ping()
+    }
+
+    /** Run this method alone for a fresh process with no pre-existing native loop. */
     @Test fun loopStartsAndHandlesMessagesWithHighNumberedDescriptors() {
         val held = mutableListOf<ParcelFileDescriptor>()
         try {
