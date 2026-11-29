@@ -765,10 +765,12 @@ class DemoController extends ChangeNotifier {
   Future<void> saveAppRule(
     String packageName,
     bool enabled,
-    VibrationPreset? preset,
-  ) => _relayCall('saveAppRule', {
+    VibrationPreset? preset, {
+    int? repeatSeconds,
+  }) => _relayCall('saveAppRule', {
     'packageName': packageName,
     'enabled': enabled,
+    'repeatSeconds': ?repeatSeconds,
     'preset': preset?.id,
   });
 

@@ -11,7 +11,9 @@ internal enum class RelayPreset(val id: String, val intensity: Int? = null) {
     }
 }
 
-internal data class RelayAppRule(val enabled: Boolean, val preset: RelayPreset? = null)
+internal data class RelayAppRule(val enabled: Boolean, val preset: RelayPreset? = null, val repeatSeconds: Int = 0) {
+    init { require(repeatSeconds in setOf(0, 30, 60, 300)) }
+}
 /**
  * A WhatsApp chat the user saved. [kind] is "shortcut" (stable conversation ID) or
  * "name" (exact chat name); [preset] null uses the app vibration. Labels stay on this phone.
@@ -134,6 +136,7 @@ internal data class RelayBurstChoice(
     val match: RelayMatch,
     val receivedAt: Long,
     val ringingCall: RelayRingingCalls.Ring? = null,
+    val reminder: RelayReminders.Reminder? = null,
 ) {
     fun prefer(other: RelayBurstChoice): RelayBurstChoice =
         if (other.match.specificity > match.specificity ||

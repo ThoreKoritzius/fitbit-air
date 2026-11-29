@@ -132,7 +132,12 @@ class MainActivity : FlutterActivity() {
                             val pkg = requireNotNull(call.argument<String>("packageName"))
                             val enabled = requireNotNull(call.argument<Boolean>("enabled"))
                             val preset = call.argument<String>("preset")?.let { RelayPreset.parse(it) }
-                            RelayRuleStore.update(this) { it.copy(apps = it.apps + (pkg to RelayAppRule(enabled, preset))) }
+                            val repeat = call.argument<Int>("repeatSeconds")
+                            RelayRuleStore.update(this) { config ->
+                                val previous = config.apps[pkg] ?: RelayAppRule(false)
+                                val rule = previous.copy(enabled = enabled, preset = preset, repeatSeconds = repeat ?: previous.repeatSeconds)
+                                config.copy(apps = config.apps + (pkg to rule))
+                            }
                             result.success(null)
                         }
                         "saveChat" -> {

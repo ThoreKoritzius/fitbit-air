@@ -133,13 +133,47 @@ class _AppsPageState extends State<AppsPage> {
             : (value) =>
                   widget.perform(() => state.saveAppRule(pkg, value, preset)),
       ),
-      onTap: () => editVibration(
-        context,
-        state,
-        title: label,
-        initial: preset,
-        onSave: (value) => state.saveAppRule(pkg, enabled, value),
-      ),
+      onTap: () {
+        var repeat = state.settings.apps[pkg]?.repeatSeconds ?? 0;
+        editVibration(
+          context,
+          state,
+          title: label,
+          initial: preset,
+          additionalSettings: StatefulBuilder(
+            builder: (context, update) => Column(
+              children: [
+                SwitchListTile(
+                  key: const ValueKey('repeat-until-dismissed'),
+                  title: const Text('Repeat until dismissed'),
+                  subtitle: const Text(
+                    'While this notification is on your phone',
+                  ),
+                  value: repeat > 0,
+                  onChanged: (on) => update(() => repeat = on ? 300 : 0),
+                ),
+                if (repeat > 0)
+                  ListTile(
+                    title: const Text('Repeat interval'),
+                    trailing: DropdownButton<int>(
+                      value: repeat,
+                      items: const [
+                        DropdownMenuItem(value: 30, child: Text('30 seconds')),
+                        DropdownMenuItem(value: 60, child: Text('1 minute')),
+                        DropdownMenuItem(value: 300, child: Text('5 minutes')),
+                      ],
+                      onChanged: (value) {
+                        if (value != null) update(() => repeat = value);
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          onSave: (value) =>
+              state.saveAppRule(pkg, enabled, value, repeatSeconds: repeat),
+        );
+      },
     );
   }
 }

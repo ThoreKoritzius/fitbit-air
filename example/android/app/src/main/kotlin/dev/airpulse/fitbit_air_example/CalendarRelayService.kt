@@ -63,6 +63,21 @@ class CalendarRelayService : Service() {
     private var pulseStyle = "single"
     private val previewReplies = mutableMapOf<String, (RelayWorkerResult) -> Unit>()
     private val choices = mutableMapOf<String, RelayBurstChoice>()
+    private val reminders = RelayReminders(
+        { delay, task -> val run = Runnable(task); handler.postDelayed(run, delay); { handler.removeCallbacks(run) } },
+        CalendarNotificationListener.Companion::isActive,
+        ::repeatNotification,
+    )
+
+    private fun repeatNotification(reminder: RelayReminders.Reminder) {
+        if (!ready || stopping) return
+        val config = RelayRuleStore.read(this)
+        val now = System.currentTimeMillis()
+        if (config.silence.reason(now) != null || phoneAwake(config.silence)) return
+        val match = reminder.match(config) ?: return
+        submit(reminder.app, now, match, reminder = reminder)
+    }
+
     private var displayedSilence: String? = null
     private val silenceTick = Runnable { settingsChanged() }
     private val clockReceiver = object : BroadcastReceiver() {
@@ -78,6 +93,7 @@ class CalendarRelayService : Service() {
 
     fun settingsChanged() {
         val config = RelayRuleStore.read(this)
+        reminders.refresh(config)
         val packages = config.selectedPackages
         toneEnabled = config.tone.enabled
         keywordRules = config.keywords
@@ -280,8 +296,10 @@ class CalendarRelayService : Service() {
         val now = System.currentTimeMillis()
         val groupKey = group?.let { RelayGroupAlerts.key(packageName, it) }
         val summaryAlert = if (summary && groupKey != null) groupAlerts.summary(groupKey, key, groupAlertBehavior, postedAt, alertOnce, silent) else null
+        if (ongoing || (silent && !heldForSummary)) reminders.remove(key)
         if (filter?.accept(packageName, key, postedAt, now, ongoing, summary && summaryAlert == null, messageTimestamp, alertOnce,
                 freshInGroup = summaryAlert?.fresh == true) != true) return
+        reminders.remove(key)
         // Android keeps it quiet on the phone, so the Air stays quiet too. Quiet only because its
         // group alerts through the summary: when the summary alerted just before, this message
         // buzzes itself; otherwise the summary that follows buzzes for it.
@@ -292,9 +310,13 @@ class CalendarRelayService : Service() {
         }
         val config = RelayRuleStore.read(this)
         // The listener matched against the rules it saw; only keep a rule that still exists.
+        fun resolve(settings: RelayRuleConfig): RelayMatch? {
+            val current = keyword?.takeIf { it in settings.keywords }
+            return if (summaryAlert != null) settings.matchSummary(packageName, summaryAlert, tone, current)
+                else settings.match(packageName, conversationIds, tone, current)
+        }
         val rule = keyword?.takeIf { it in config.keywords }
-        val match = if (summaryAlert != null) config.matchSummary(packageName, summaryAlert, tone, rule)
-            else config.match(packageName, conversationIds, tone, rule)
+        val match = resolve(config)
         val category = if (rule != null) RelayMatch.KEYWORD_CATEGORY else tone?.takeIf { config.tone.enabled }?.id
         // A muted message leaves the summary's alert for the next message in the group.
         if (match == null) { record(nextId(), packageName, postedAt, "filtered", category = category); return }
@@ -305,6 +327,8 @@ class CalendarRelayService : Service() {
             record(nextId(), packageName, postedAt, "phone_awake", match = match)
             return
         }
+        val seconds = config.apps[packageName]?.repeatSeconds ?: 0
+        if (seconds > 0) reminders.track(RelayReminders.Reminder(key, packageName, ::resolve), seconds)
         submit(packageName, postedAt, match)
     }
 
@@ -341,8 +365,10 @@ class CalendarRelayService : Service() {
     }
 
     /** A ringing call's notification, posted or re-posted. */
-    internal fun onIncomingCallNotification(packageName: String, key: String, postedAt: Long) =
+    internal fun onIncomingCallNotification(packageName: String, key: String, postedAt: Long) {
+        reminders.remove(key)
         calls.incoming(packageName, key, postedAt, phoneApp = showsPhoneCalls(packageName))
+    }
 
     /** A call notification says its call no longer rings. */
     internal fun onCallNotRinging(key: String, reason: String) = calls.notRinging(key, reason)
@@ -389,6 +415,7 @@ class CalendarRelayService : Service() {
     internal fun isCallTracked(key: String): Boolean = ringingCalls.isRinging(key) || calls.tracks(key)
 
     internal fun onAlertRemoved(key: String, call: Boolean) {
+        reminders.remove(key)
         filter?.onRemoved(key)
         groupAlerts.removed(key)
         // A ringing call's re-post may have lost its call category; removing it still ends the call.
@@ -406,7 +433,7 @@ class CalendarRelayService : Service() {
 
     private fun submit(sbnPackage: String?, postedAt: Long, match: RelayMatch,
                        completion: ((RelayWorkerResult) -> Unit)? = null,
-                       ringingCall: RelayRingingCalls.Ring? = null) {
+                       ringingCall: RelayRingingCalls.Ring? = null, reminder: RelayReminders.Reminder? = null) {
         val id = nextId()
         if (choices.size >= 256) {
             record(id, sbnPackage, postedAt, "queue_full")
@@ -414,7 +441,7 @@ class CalendarRelayService : Service() {
             return
         }
         if (completion != null) previewReplies[id] = completion
-        choices[id] = RelayBurstChoice(match, System.currentTimeMillis(), ringingCall)
+        choices[id] = RelayBurstChoice(match, System.currentTimeMillis(), ringingCall, reminder)
         record(id, sbnPackage, postedAt, "detected", match = match)
         val now = System.currentTimeMillis()
         when (val decision = coalescer.onAlert(id, now)) {
@@ -456,6 +483,7 @@ class CalendarRelayService : Service() {
                 now < source.second || now - source.second >= 30_000 -> "expired"
                 // A ringing call turns the screen on itself; the screen-off rule is for notifications.
                 awake && source.first != null && choice.ringingCall == null -> "phone_awake"
+                choice.reminder != null && (!reminders.current(choice.reminder) || choice.reminder.match(config) != choice.match) -> "cancelled"
                 choice.ringingCall != null -> callSkipReason(config, source.first, choice.ringingCall)
                 else -> null
             }
@@ -586,6 +614,7 @@ class CalendarRelayService : Service() {
     }
 
     fun requestStop(reason: String) {
+        reminders.clear()
         stopping = true
         saveOutcome(reason)
         channel?.invokeMethod("close", null)
@@ -595,6 +624,7 @@ class CalendarRelayService : Service() {
     }
 
     override fun onDestroy() {
+        reminders.clear()
         ready = false
         stopping = true
         phoneCalls.stop()
