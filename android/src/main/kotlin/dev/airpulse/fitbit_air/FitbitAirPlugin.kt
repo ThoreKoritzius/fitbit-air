@@ -132,7 +132,6 @@ class FitbitAirPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHa
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         appContext = binding.applicationContext
-        BundledNativeLoader.initializeEarly()
         channel = MethodChannel(binding.binaryMessenger, CHANNEL)
         channel.setMethodCallHandler(this)
         heartRateChannel = EventChannel(binding.binaryMessenger, "fitbit_air/heart_rate")
