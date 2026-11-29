@@ -2,6 +2,15 @@
 
 ### Package
 
+- **Kotlin API for Android apps without Flutter** (`android/core`, see its
+  README): `FitbitAir` with the same operations, typed results and error codes
+  as the Dart package (`FitbitAirException.kind` included), plus a Kotlin
+  `AirHapticDispatcher` with the Dart dispatcher's rules; its command ids
+  match the Dart ones. Not yet published as an artifact.
+- The Android implementation is now a Flutter-free library that the plugin
+  wraps; nothing changes for Dart users. "Another Flutter engine owns the
+  Bluetooth transport" now reads "Another Fitbit Air client owns…" (still
+  `BUSY`).
 - The Android Golden Gate loop now uses `poll()` so it can start and run
   in a process with high-numbered socket descriptors.
 - **A warm link that hears nothing is repaired while idle.** After 20 minutes

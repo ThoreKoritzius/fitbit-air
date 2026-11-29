@@ -28,10 +28,63 @@ jobs:
         working-directory: example
       - run: flutter build apk --release
         working-directory: example
-      - run: ./gradlew :app:testReleaseUnitTest :fitbit_air_core:testDebugUnitTest --console=plain
+      - run: ./gradlew :app:testReleaseUnitTest :fitbit_air_core:testDebugUnitTest :fitbit_air_core:assembleDebugAndroidTest --console=plain
         working-directory: example/android
       - uses: actions/upload-artifact@v4
         with:
           name: fitbit-air-calendar-demo
           path: example/build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'pull_request'
+        with:
+          name: android-transport-tests
+          path: example/build/fitbit_air_core/outputs/apk/androidTest/debug/*-androidTest.apk
+          if-no-files-found: error
+
+  android-compatibility:
+    if: github.event_name == 'pull_request'
+    needs: flutter
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 24
+            target: google_apis
+            page_size: 4096
+            test: loopStartsAndHandlesMessages
+          - api: 35
+            target: google_apis_ps16k
+            page_size: 16384
+            test: loopStartsAndHandlesMessagesWithHighNumberedDescriptors
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-transport-tests
+          path: tests
+      - uses: actions/download-artifact@v4
+        with:
+          name: fitbit-air-calendar-demo
+          path: release
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.target }}
+          arch: x86_64
+          ram-size: 3072M
+          disk-size: 2048M
+          script: |
+            adb install --no-streaming release/app-release.apk
+            adb shell am start -W -n dev.airpulse.airrelay/dev.airpulse.fitbit_air_example.MainActivity
+            adb install --no-streaming -t tests/*-androidTest.apk
+            adb shell am instrument -w -e expectedPageSize ${{ matrix.page_size }} -e class 'dev.airpulse.fitbit_air.GoldenGateDescriptorTest#${{ matrix.test }}' dev.airpulse.fitbit_air.core.test/androidx.test.runner.AndroidJUnitRunner | tee result.txt
+            grep -F 'OK (1 test)' result.txt
+            adb shell dumpsys activity activities | grep -E '(mResumedActivity|topResumedActivity).*dev.airpulse.airrelay'
