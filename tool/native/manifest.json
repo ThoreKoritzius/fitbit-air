@@ -3,20 +3,21 @@
   "revision": "b8a6f2552e12aaf92c1549dc88a41c9b7e73f1aa",
   "submodules": [
     " 1bb6e7f52de1cd86be0eed31e348431edc2cd01e external/lwip (1bb6e7f)",
-    "+2fc8413bfcb51354c8e679141b17b3f1a5942561 external/mbedtls (v2.28.10)"
+    "+2fc8413bfcb51354c8e679141b17b3f1a5942561 external/mbedtls (2fc8413)"
   ],
   "ndk": "28.2.13676358",
-  "libraries": {
-    "arm64-v8a/libgg.so": "5047f9fc8921ca95a8b5db6b9debbaa0bd9200871ca6c335215c3c60001e7bab",
-    "arm64-v8a/libxp.so": "bf8586850affcd8880bae9dec5ebcb98d4382bceddcc447811968413247168a7",
-    "armeabi-v7a/libgg.so": "8d63e260fd407657251cd2019fb59a9a640dc122a17a1498ff3cd7127b9445cf",
-    "armeabi-v7a/libxp.so": "df0f2b34e3843e5083cf3c1abc3ad33a6edeacc1eb3add21e6e86d93e08e7f66",
-    "x86_64/libgg.so": "8cece63aba75ebb751208b758c96b2797157e62adcfe9928dbb20f585c096322",
-    "x86_64/libxp.so": "29b59480c153e152a01eb9c1ca990ff3bbca054d78954869e002717af6350083"
-  },
   "mbedtls": {
     "upstream": "https://github.com/Mbed-TLS/mbedtls.git",
     "revision": "2fc8413bfcb51354c8e679141b17b3f1a5942561",
     "release": "2.28.10"
+  },
+  "android_poll_patch_sha256": "627da467e2141505f124a442c14f6d681a0f9b3be5db9bc6d525f78c9e50a768",
+  "libraries": {
+    "arm64-v8a/libgg.so": "4247e1150470f7d4245f1523cd7546004ea4927f0c69a3838417245490bed5fc",
+    "arm64-v8a/libxp.so": "0864ee6214eb50cd645a5421ea3dddd93e8787919845008773c8e7392e853c09",
+    "armeabi-v7a/libgg.so": "279790efaf32419c1765cd5dc9c6dbff8b0c2d1f1992b447b926094cb329a87a",
+    "armeabi-v7a/libxp.so": "deed7540e787b56ece855b11672fe3281939a91f0245e23fa2a1aef715384ed4",
+    "x86_64/libgg.so": "c697a2fd02aecc704fd6d65bfd9b2f3ba82d7bd7d548c6375ff7e649d9380f44",
+    "x86_64/libxp.so": "4a037d939ed70ea42fa1847518ed9ef636c3b4e6b3ed3b075e39f22371408c54"
   }
 }

@@ -10,6 +10,9 @@ for `arm64-v8a`, `armeabi-v7a` and `x86_64` (the ABIs Flutter supports) under
 - lwIP at Golden Gate's submodule pin (BSD-3-Clause)
 - Android NDK 28.2.13676358, minimum API 24, 16 KB page alignment
 
+The Android build applies `android-poll.patch` to the upstream event loop so
+that a host can use high-numbered sockets.
+
 Rebuild and replace the committed libraries (also rewrites `manifest.json`):
 
 ```sh

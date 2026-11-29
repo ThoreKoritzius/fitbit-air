@@ -138,30 +138,37 @@ def main():
     source = checkout(work)
     jobs = os.cpu_count() or 2
     mismatches = []
-    for abi in args.abi or ABIS:
-        libraries = build_abi(ndk, source, work, abi, jobs)
-        strip(ndk, libraries)
-        verify(ndk, abi, libraries)
-        for name, path in libraries.items():
-            committed = JNI_LIBS / abi / name
-            if args.out:
-                (args.out / abi).mkdir(parents=True, exist_ok=True)
-                shutil.copy2(path, args.out / abi / name)
-            if args.check:
-                actual = sha256(path)
-                expected = sha256(committed) if committed.is_file() else "missing"
-                print(f"{abi}/{name}: built {actual}, committed {expected}")
-                if actual != expected:
-                    mismatches.append(f"{abi}/{name}")
-            else:
-                committed.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(path, committed)
+    patch = REPO / "tool/native/android-poll.patch"
+    run("git", "apply", patch, cwd=source)
+    try:
+        for abi in args.abi or ABIS:
+            libraries = build_abi(ndk, source, work, abi, jobs)
+            strip(ndk, libraries)
+            verify(ndk, abi, libraries)
+            for name, path in libraries.items():
+                committed = JNI_LIBS / abi / name
+                if args.out:
+                    (args.out / abi).mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(path, args.out / abi / name)
+                if args.check:
+                    actual = sha256(path)
+                    expected = sha256(committed) if committed.is_file() else "missing"
+                    print(f"{abi}/{name}: built {actual}, committed {expected}")
+                    if actual != expected:
+                        mismatches.append(f"{abi}/{name}")
+                else:
+                    committed.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(path, committed)
+    finally:
+        run("git", "apply", "--reverse", patch, cwd=source)
     if not args.check:
         MANIFEST.write_text(json.dumps({
             "upstream": UPSTREAM,
             "revision": REVISION,
             "submodules": output("git", "-C", source, "submodule", "status", *SUBMODULES).split("\n")[:-1],
             "ndk": NDK_REVISION,
+            "mbedtls": {"upstream": MBEDTLS, "revision": MBEDTLS_REVISION, "release": "2.28.10"},
+            "android_poll_patch_sha256": sha256(patch),
             "libraries": {
                 f"{abi}/{name}": sha256(JNI_LIBS / abi / name)
                 for abi in ABIS for name in LIBRARIES if (JNI_LIBS / abi / name).is_file()
