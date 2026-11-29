@@ -1,0 +1,135 @@
+--- a/xp/loop/ports/bsd/gg_bsd_select_loop.c
++++ b/xp/loop/ports/bsd/gg_bsd_select_loop.c
+@@ -65,6 +65,9 @@
+ 
+ #else
+ // standard unix/BSD
++#include <limits.h>
++#include <poll.h>
++#include <stdlib.h>
+ #include <string.h> // include this first, as some platforms reference memset in the FD_XXX macros
+ #include <sys/select.h>
+ #include <sys/time.h>
+@@ -209,63 +212,33 @@
+ static GG_Result
+ GG_Loop_MonitorFileDescriptors(GG_Loop* self, uint32_t max_wait_time_ms)
+ {
+-    fd_set read_set;
+-    fd_set write_set;
+-    fd_set except_set;
+-
+-    FD_ZERO(&read_set);
+-    FD_ZERO(&write_set);
+-    FD_ZERO(&except_set);
+-
+-    // setup the sets
+-    int max_fd = -1;
++    // Android hosts may open descriptors above FD_SETSIZE before this loop starts.
++    // poll sizes its input by the number of handlers, independent of fd values.
++    size_t count = 0;
++    GG_LINKED_LIST_FOREACH(node, &self->monitor_handlers) { ++count; }
++    struct pollfd local[8];
++    struct pollfd* fds = count <= 8 ? local : calloc(count, sizeof(*fds));
++    if (!fds) return GG_ERROR_OUT_OF_MEMORY;
++
++    size_t index = 0;
+     GG_LINKED_LIST_FOREACH(node, &self->monitor_handlers) {
+         GG_LoopFileDescriptorEventHandler* handler =
+             GG_LINKED_LIST_ITEM(node, GG_LoopFileDescriptorEventHandler, base.list_node);
+-
+-        // register for the conditions we want to monitor
+-        if (handler->fd >= 0) {
+-            if (handler->event_mask & GG_EVENT_FLAG_FD_CAN_READ) {
+-                FD_SET(handler->fd, &read_set);
+-            }
+-            if (handler->event_mask & GG_EVENT_FLAG_FD_CAN_WRITE) {
+-                FD_SET(handler->fd, &write_set);
+-            }
+-            if (handler->event_mask & GG_EVENT_FLAG_FD_ERROR) {
+-                FD_SET(handler->fd, &except_set);
+-            }
+-
+-            if (handler->fd > max_fd) {
+-                max_fd = handler->fd;
+-            }
+-        }
+-    }
+-
+-    // setup a timeout if needed
+-    struct timeval timeout = {0, 0};
+-    if (max_wait_time_ms != GG_TIMER_NEVER) {
+-        timeout.tv_sec  = max_wait_time_ms/GG_MILLISECONDS_PER_SECOND;
+-        timeout.tv_usec = 1000*(max_wait_time_ms%GG_MILLISECONDS_PER_SECOND);
+-#if defined(GG_BSD_SELECT_MIN_SLEEP_TIME_MICROSECONDS)
+-        if (timeout.tv_sec == 0 && timeout.tv_usec < GG_BSD_SELECT_MIN_SLEEP_TIME_MICROSECONDS) {
+-            timeout.tv_usec = GG_BSD_SELECT_MIN_SLEEP_TIME_MICROSECONDS;
+-        }
+-#endif
+-    }
+-
+-    // wait for a file descriptor to be ready or a timeout
+-    int io_result;
+-    do {
+-        GG_LOG_FINER("waiting for events, timeout=%d", max_wait_time_ms);
+-        io_result = select(max_fd+1,
+-                           &read_set, &write_set, &except_set,
+-                           max_wait_time_ms == GG_TIMER_NEVER ? NULL : &timeout);
+-        GG_LOG_FINER("select returned %d", io_result);
+-    } while (GG_BSD_SOCKET_CALL_FAILED(io_result) && GetLastSocketError() == EINTR);
+-
+-    // check for errors
+-    if (GG_BSD_SOCKET_CALL_FAILED(io_result)) {
+-        return GG_ERROR_ERRNO(GetLastSocketError());
++        short events = 0;
++        if (handler->event_mask & GG_EVENT_FLAG_FD_CAN_READ)  events |= POLLIN;
++        if (handler->event_mask & GG_EVENT_FLAG_FD_CAN_WRITE) events |= POLLOUT;
++        if (handler->event_mask & GG_EVENT_FLAG_FD_ERROR)     events |= POLLPRI;
++        fds[index++] = (struct pollfd){ .fd = events ? handler->fd : -1, .events = events };
++    }
++
++    int timeout = max_wait_time_ms == GG_TIMER_NEVER ? -1 :
++                  max_wait_time_ms > INT_MAX ? INT_MAX : (int)max_wait_time_ms;
++    int io_result = poll(fds, count, timeout);
++    if (io_result < 0) {
++        int error = GetLastSocketError();
++        if (fds != local) free(fds);
++        // Recompute the timer deadline in the outer loop after interruption.
++        return error == EINTR ? GG_SUCCESS : GG_ERROR_ERRNO(error);
+     }
+ 
+     // update the timer scheduler now so that its notion of time is current
+@@ -303,19 +276,14 @@
+ 
+             // check which conditions are true
+             uint32_t event_flags = 0;
+-            if (FD_ISSET(handler->fd, &read_set)) {
+-                event_flags |= GG_EVENT_FLAG_FD_CAN_READ;
++            for (size_t i = 0; i < count; ++i) {
++                if (fds[i].fd < 0 || fds[i].fd != handler->fd) continue;
++                short ready = fds[i].revents;
++                if (ready & (POLLIN | POLLHUP | POLLERR | POLLNVAL)) event_flags |= GG_EVENT_FLAG_FD_CAN_READ;
++                if (ready & (POLLOUT | POLLERR | POLLHUP | POLLNVAL)) event_flags |= GG_EVENT_FLAG_FD_CAN_WRITE;
++                if (ready & (POLLPRI | POLLERR | POLLNVAL)) event_flags |= GG_EVENT_FLAG_FD_ERROR;
+             }
+-            if (FD_ISSET(handler->fd, &write_set)) {
+-                event_flags |= GG_EVENT_FLAG_FD_CAN_WRITE;
+-            }
+-            if (FD_ISSET(handler->fd, &except_set)) {
+-                event_flags |= GG_EVENT_FLAG_FD_ERROR;
+-            }
+-
+-            // notify if there's a match
+-            // (there should be a match, but we check just in case the select()
+-            // API doesn't always behave as we expect).
++            event_flags &= handler->event_mask;
+             if (event_flags) {
+                 // store the flags
+                 handler->event_flags = event_flags;
+@@ -326,6 +294,7 @@
+         }
+     }
+ 
++    if (fds != local) free(fds);
+     return GG_SUCCESS;
+ }
+ 
