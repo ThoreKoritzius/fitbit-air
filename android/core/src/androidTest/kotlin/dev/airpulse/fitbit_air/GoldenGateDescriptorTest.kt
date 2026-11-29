@@ -1,6 +1,11 @@
 package dev.airpulse.fitbit_air
 
 import android.os.ParcelFileDescriptor
+import android.system.Os
+import android.system.OsConstants
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
+import org.junit.Before
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.fitbit.goldengate.bindings.GoldenGate
 import java.io.File
@@ -9,6 +14,11 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class GoldenGateDescriptorTest {
+    @Before fun checkRequestedPageSize() {
+        val expected = InstrumentationRegistry.getArguments().getString("expectedPageSize") ?: return
+        assertEquals(expected.toLong(), Os.sysconf(OsConstants._SC_PAGESIZE))
+    }
+
     @Test fun loopStartsAndHandlesMessages() {
         BundledNativeLoader.initialize()
         GoldenGate.ping()
