@@ -11,6 +11,12 @@ operations use the same named action controller as the integration-test harness.
 See the [demo and agent guide](../doc/demo.md) for stable controls, saved trial
 settings, sanitized reports, and the physical release checklist.
 
+Under **Rules → Apps**, tap an app and enable **Repeat until dismissed** to
+repeat its vibration approximately every 30 seconds, 1 minute, or 5 minutes
+while the relay runs. Repeats start with new alerts and stop when the phone
+clears the notification. Quiet hours, pause, and the screen-off rule apply.
+Android sleep and tracker availability can delay delivery.
+
 Interactive Android demo for every operation currently supported by
 `fitbit_air`: paired-device detection, one-pulse toggling, persistent low/high
 strength, and a restore-safe two-pulse preview.

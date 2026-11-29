@@ -194,6 +194,9 @@ void main() {
               (rules['apps'] as Map)[pkg] = {
                 'enabled': args['enabled'],
                 'preset': args['preset'],
+                'repeatSeconds':
+                    args['repeatSeconds'] ??
+                    (rules['apps'] as Map)[pkg]?['repeatSeconds'],
               };
               if (args['enabled'] == true) {
                 selected = {...selected, pkg}.toList();
@@ -846,6 +849,24 @@ void main() {
     expect(running, isFalse);
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets(
+    'app editor saves and disables repeating with a five minute default',
+    (tester) async {
+      const pkg = 'com.google.android.calendar';
+      await mount(tester);
+      await tap(tester, 'app-picker');
+      await tap(tester, 'app-$pkg');
+      await tap(tester, 'repeat-until-dismissed');
+      await tap(tester, 'save-rule');
+      expect(controller.settings.apps[pkg]?.repeatSeconds, 300);
+      await tap(tester, 'app-$pkg');
+      await tap(tester, 'repeat-until-dismissed');
+      await tap(tester, 'save-rule');
+      expect(controller.settings.apps[pkg]?.repeatSeconds, 0);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   testWidgets('app picker supports search and saved selections', (
     tester,

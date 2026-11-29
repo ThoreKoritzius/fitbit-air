@@ -21,7 +21,12 @@ enum VibrationPreset {
 }
 
 class AppNotificationRule {
-  const AppNotificationRule({required this.enabled, this.preset});
+  const AppNotificationRule({
+    required this.enabled,
+    this.preset,
+    this.repeatSeconds = 0,
+  });
+  final int repeatSeconds;
   final bool enabled;
   final VibrationPreset? preset;
 }
@@ -157,6 +162,7 @@ class RelaySettings {
           key as String,
           AppNotificationRule(
             enabled: rule['enabled'] == true,
+            repeatSeconds: rule['repeatSeconds'] as int? ?? 0,
             preset: rule['preset'] == null
                 ? null
                 : VibrationPreset.parse(rule['preset']),

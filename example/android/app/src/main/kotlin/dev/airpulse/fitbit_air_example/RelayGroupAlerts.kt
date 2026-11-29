@@ -26,6 +26,7 @@ internal class RelayGroupAlerts(private val maxAgeMillis: Long = 30_000) {
         val tone: RelayTone? = null,
         val keyword: RelayKeywordRule? = null,
         val postedAt: Long = 0,
+        val key: String? = null,
     )
 
     /**
@@ -57,14 +58,19 @@ internal class RelayGroupAlerts(private val maxAgeMillis: Long = 30_000) {
         if (group.endsWith("|$SILENT_GROUP")) return
         val postedAt = message.postedAt
         val messages = held.remove(group) ?: mutableListOf()
-        messages.removeAll { postedAt - it.postedAt > maxAgeMillis }
+        messages.removeAll { postedAt - it.postedAt > maxAgeMillis || (message.key != null && it.key == message.key) }
         if (messages.size < MAX_MESSAGES) messages += message
         held[group] = messages
         while (held.size > MAX_GROUPS) held.remove(held.keys.first())
     }
 
-    /** A notification was removed: a summary posted again under [key] is new. */
-    fun removed(key: String) { summaryKeys.remove(key) }
+    fun removed(key: String) {
+        summaryKeys.remove(key)
+        held.values.removeAll { messages ->
+            messages.removeAll { it.key == key }
+            messages.isEmpty()
+        }
+    }
 
     /**
      * A group summary was posted: whether it alerts now, and for which messages.
@@ -125,8 +131,13 @@ internal fun RelayRuleConfig.matchSummary(
         if (chats.values.any { it.packageName == packageName && it.preset == RelayPreset.MUTE }) return null
         return match(packageName, emptySet(), tone, keyword)
     }
-    return alert.messages.mapNotNull { message ->
-        // Only a rule that still exists, as for any notification.
-        match(packageName, message.identities, message.tone, message.keyword?.takeIf { it in keywords })
-    }.maxByOrNull { it.specificity }
+    return strongestGroupMessage(packageName, alert)?.second
 }
+
+internal fun RelayRuleConfig.strongestGroupMessage(packageName: String, alert: RelayGroupAlerts.SummaryAlert) =
+    alert.messages.mapNotNull { message ->
+        matchGroupMessage(packageName, message)?.let { message to it }
+    }.maxByOrNull { (_, match) -> match.specificity }
+
+internal fun RelayRuleConfig.matchGroupMessage(packageName: String, message: RelayGroupAlerts.Message): RelayMatch? =
+    match(packageName, message.identities, message.tone, message.keyword?.takeIf { it in keywords })
