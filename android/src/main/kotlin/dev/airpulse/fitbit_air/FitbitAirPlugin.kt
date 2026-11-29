@@ -20,7 +20,7 @@ class FitbitAirPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHa
     private lateinit var appContext: Context
     private lateinit var client: FitbitAirClient
     private lateinit var channel: MethodChannel
-    private val eventChannels = mutableListOf<EventChannel>()
+    private val eventChannels = mutableMapOf<EventChannel, AirPermissionStream>()
     private var activity: Activity? = null
     private var activityBinding: ActivityPluginBinding? = null
     private var pendingPermission: AirReply? = null
@@ -43,35 +43,27 @@ class FitbitAirPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHa
         channel.setMethodCallHandler(this)
         fun stream(name: String, listen: (Any?, AirEventSink) -> Unit, cancel: () -> Unit) {
             val events = EventChannel(binding.binaryMessenger, "fitbit_air/$name")
+            val subscription = AirPermissionStream(cancel)
             events.setStreamHandler(object : EventChannel.StreamHandler {
-                override fun onListen(arguments: Any?, sink: EventChannel.EventSink) = listen(arguments, sink.asAirSink())
-                override fun onCancel(arguments: Any?) = cancel()
+                override fun onListen(arguments: Any?, sink: EventChannel.EventSink) {
+                    subscription.listen(sink.asAirSink(), { reply, granted -> withPermission(reply, action = granted) }) {
+                        listen(arguments, it)
+                    }
+                }
+                override fun onCancel(arguments: Any?) = subscription.cancel()
             })
-            eventChannels += events
+            eventChannels[events] = subscription
         }
-        // Streams that use a session report BUSY while a permission request is pending.
         stream("heart_rate", { args, sink ->
-            val deviceId = (args as? Map<*, *>)?.get("deviceId") as? String
-            if (pendingPermission != null) sink.busy()
-            else withPermission(sink.asReply()) { client.listenHeartRate(deviceId, sink) }
-        }, { client.cancelHeartRate() })
+            client.listenHeartRate((args as? Map<*, *>)?.get("deviceId") as? String, sink)
+        }, client::cancelHeartRate)
         stream("secure_events", { args, sink ->
-            val seconds = (args as? Map<*, *>)?.get("durationSeconds")
-            if (pendingPermission != null) sink.busy()
-            else withPermission(sink.asReply()) { client.listenSecureEvents(seconds, sink) }
-        }, { client.cancelSecureEvents() })
-        stream("finder", { _, sink ->
-            client.cancelFinder()
-            withPermission(sink.asReply()) { client.listenFinder(sink) }
-        }, { client.cancelFinder() })
-        stream("connection", { _, sink -> withPermission(sink.asReply()) { client.listenConnection(sink) } },
-            { client.cancelConnection() })
-        stream("channel_activity", { _, sink -> withPermission(sink.asReply()) { client.listenChannelActivity(sink) } },
-            { client.cancelChannelActivity() })
-        stream("device_events", { _, sink ->
-            if (pendingPermission != null) sink.busy()
-            else withPermission(sink.asReply()) { client.listenDeviceEvents(sink) }
-        }, { client.cancelDeviceEvents() })
+            client.listenSecureEvents((args as? Map<*, *>)?.get("durationSeconds"), sink)
+        }, client::cancelSecureEvents)
+        stream("finder", { _, sink -> client.listenFinder(sink) }, client::cancelFinder)
+        stream("connection", { _, sink -> client.listenConnection(sink) }, client::cancelConnection)
+        stream("channel_activity", { _, sink -> client.listenChannelActivity(sink) }, client::cancelChannelActivity)
+        stream("device_events", { _, sink -> client.listenDeviceEvents(sink) }, client::cancelDeviceEvents)
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -144,7 +136,11 @@ class FitbitAirPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHa
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         channel.setMethodCallHandler(null)
-        eventChannels.forEach { it.setStreamHandler(null) }
+        eventChannels.forEach { (events, subscription) ->
+            subscription.cancel()
+            events.setStreamHandler(null)
+        }
+        cancelPermission()
         eventChannels.clear()
         client.close()
     }
@@ -157,7 +153,17 @@ class FitbitAirPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHa
 
     override fun onDetachedFromActivityForConfigChanges() = detachActivity()
     override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) = onAttachedToActivity(binding)
-    override fun onDetachedFromActivity() = detachActivity()
+    override fun onDetachedFromActivity() {
+        detachActivity()
+        cancelPermission()
+    }
+
+    private fun cancelPermission() {
+        val reply = pendingPermission
+        pendingPermission = null
+        pendingAction = null
+        reply?.error("CANCELLED", "The Bluetooth permission request was interrupted.")
+    }
 
     private fun detachActivity() {
         activityBinding?.removeRequestPermissionsResultListener(permissionListener)
@@ -182,15 +188,3 @@ private fun EventChannel.EventSink.asAirSink() = object : AirEventSink {
     override fun endOfStream() = this@asAirSink.endOfStream()
 }
 
-private fun AirEventSink.asReply() = object : AirReply {
-    override fun success(value: Any?) { }
-    override fun error(code: String, message: String) {
-        this@asReply.error(code, message)
-        endOfStream()
-    }
-}
-
-private fun AirEventSink.busy() {
-    error("BUSY", "Another Bluetooth operation is running.")
-    endOfStream()
-}

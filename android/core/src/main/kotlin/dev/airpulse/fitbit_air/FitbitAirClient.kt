@@ -108,10 +108,6 @@ internal class FitbitAirClient(context: Context) {
     private var holdTick: Runnable? = null
     private var channelHoldOutcome: String? = null
 
-    init {
-        BundledNativeLoader.initializeEarly()
-    }
-
     /** True while an operation or the device-event stream holds the transport. */
     val isBusy: Boolean get() = pendingResult != null || diagnosticEvents != null
 

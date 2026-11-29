@@ -43,11 +43,14 @@ internal class AirWarmLink(private val context: Context) {
     /** When [resubscribe] last ran; 0 if it has not. */
     private var resubscribedAt = 0L
 
+    private val repair = SubscriptionRepair()
+
     /** Not ready for [STUCK_MILLIS], although Android should have reconnected. */
     fun isStuck(nowMillis: Long): Boolean = !ready && nowMillis - notReadySince >= STUCK_MILLIS
 
     private fun markNotReady() {
         if (ready) notReadySince = SystemClock.elapsedRealtime()
+        repair.invalidate()
         ready = false
     }
 
@@ -56,7 +59,7 @@ internal class AirWarmLink(private val context: Context) {
      * once received no reply from the Air; commands in that window use a
      * fresh connection instead.
      */
-    fun isSettled(nowMillis: Long): Boolean = ready && settled(readyAt, nowMillis)
+    fun isSettled(nowMillis: Long): Boolean = ready && repair.available && settled(readyAt, nowMillis)
 
     /** The active command's callback; null while idle. */
     @Volatile var delegate: BluetoothGattCallback? = null
@@ -81,7 +84,11 @@ internal class AirWarmLink(private val context: Context) {
 
     /** What the idle link needs, from how long it has heard nothing. See [idle]. */
     fun idleCheck(nowMillis: Long): Idle =
-        if (!ready) Idle.OK else idle(nowMillis, heardAt, readyAt, resubscribedAt)
+        when {
+            repair.needsReplacement(nowMillis) -> Idle.REBUILD
+            !ready || !repair.available -> Idle.OK
+            else -> idle(nowMillis, heardAt, readyAt, resubscribedAt)
+        }
 
     /**
      * Subscribes to the tracker channel again, writing the subscription to
@@ -92,6 +99,7 @@ internal class AirWarmLink(private val context: Context) {
         val g = gatt ?: return false
         if (closed || delegate != null) return false
         resubscribedAt = SystemClock.elapsedRealtime()
+        repair.begin(resubscribedAt)
         return subscribe(g)
     }
 
@@ -171,7 +179,11 @@ internal class AirWarmLink(private val context: Context) {
             delegate?.onDescriptorWrite(g, descriptor, status)
             handler.post {
                 if (closed || g !== gatt) return@post
-                if (descriptor.characteristic.uuid != TRACKER_RX) return@post
+                if (descriptor.uuid != CCCD || descriptor.characteristic.uuid != TRACKER_RX) return@post
+                if (!repair.available) {
+                    repair.complete(status == BluetoothGatt.GATT_SUCCESS, SystemClock.elapsedRealtime())
+                    return@post
+                }
                 if (status == BluetoothGatt.GATT_SUCCESS) {
                     // Subscribing again keeps a ready link ready and settled.
                     if (!ready) readyAt = SystemClock.elapsedRealtime()
@@ -216,6 +228,22 @@ internal class AirWarmLink(private val context: Context) {
 
         override fun onReadRemoteRssi(g: BluetoothGatt, rssi: Int, status: Int) {
             delegate?.onReadRemoteRssi(g, rssi, status)
+        }
+    }
+
+    /** Main-thread state. A missing/failed reply retires this GATT instance. */
+    internal class SubscriptionRepair {
+        private var started: Long? = null
+        private var failed = false
+        val available: Boolean get() = started == null && !failed
+
+        fun begin(now: Long) { started = now }
+        fun invalidate() { if (started != null) failed = true }
+        fun needsReplacement(now: Long) = failed || started?.let { now - it >= STUCK_MILLIS } == true
+        fun complete(success: Boolean, now: Long) {
+            if (started == null) return
+            failed = !success || needsReplacement(now)
+            started = null
         }
     }
 

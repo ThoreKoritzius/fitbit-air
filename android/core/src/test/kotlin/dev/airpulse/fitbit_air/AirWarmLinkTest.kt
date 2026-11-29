@@ -10,6 +10,27 @@ class AirWarmLinkTest {
         assertTrue(AirWarmLink.settled(10_000, 10_000 + AirWarmLink.SETTLE_MILLIS))
     }
 
+    @Test fun `a maintenance write owns the link until its callback`() {
+        val repair = AirWarmLink.SubscriptionRepair()
+        repair.begin(100)
+        assertFalse(repair.available)
+        assertFalse(repair.needsReplacement(101))
+        repair.complete(true, 102)
+        assertTrue(repair.available)
+    }
+
+    @Test fun `failed interrupted and timed out subscriptions retire the connection`() {
+        for (cause in listOf("failure", "disconnect", "timeout")) {
+            val repair = AirWarmLink.SubscriptionRepair()
+            repair.begin(0)
+            if (cause == "disconnect") repair.invalidate()
+            val now = if (cause == "timeout") AirWarmLink.STUCK_MILLIS else 1L
+            repair.complete(cause != "failure", now)
+            assertTrue(repair.needsReplacement(now))
+            assertFalse(repair.available)
+        }
+    }
+
     private val deaf = AirWarmLink.DEAF_MILLIS
     private fun idle(now: Long, heard: Long = 0, ready: Long = 0, resubscribed: Long = 0) =
         AirWarmLink.idle(now, heard, ready, resubscribed)

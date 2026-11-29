@@ -11,11 +11,8 @@
   wraps; nothing changes for Dart users. "Another Flutter engine owns the
   Bluetooth transport" now reads "Another Fitbit Air client owns…" (still
   `BUSY`).
-- **Golden Gate starts when the plugin attaches**, in the background, instead
-  of at the first command. Its event loop watches its sockets with `select()`,
-  which aborts the app for a file descriptor of 1024 or more; started late in
-  an app that has opened many files, the loop's sockets could get such
-  numbers. AirBuzz hit this crash after listing installed apps.
+- The Android Golden Gate loop now uses `poll()` so it can start and run
+  in a process with high-numbered socket descriptors.
 - **A warm link that hears nothing is repaired while idle.** After 20 minutes
   without traffic (Google Health normally syncs within that time) it writes
   its subscription to the Air again; still silent 20 minutes later, it is
