@@ -25,8 +25,9 @@ Check that the committed libraries match a fresh build:
 python3 tool/native/build.py --ndk "$ANDROID_HOME/ndk/28.2.13676358" --check
 ```
 
-Source paths are normalized and the libraries are stripped, so the output does
-not depend on the machine or checkout location. The **Native transport**
+Release binaries come from the Linux NDK toolchain in CI. Source paths are
+normalized and the libraries are stripped. A different host toolchain can
+produce different bytes. The **Native transport**
 workflow runs the check for every ABI when these files change and uploads the
 built libraries.
 
