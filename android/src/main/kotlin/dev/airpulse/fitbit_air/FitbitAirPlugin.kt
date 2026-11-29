@@ -187,4 +187,3 @@ private fun EventChannel.EventSink.asAirSink() = object : AirEventSink {
     override fun error(code: String, message: String) = this@asAirSink.error(code, message, null)
     override fun endOfStream() = this@asAirSink.endOfStream()
 }
-
