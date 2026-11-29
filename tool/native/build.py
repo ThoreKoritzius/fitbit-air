@@ -3,7 +3,7 @@
 
 Builds the core (libgg.so) and JNI bridge (libxp.so) for each Android ABI with
 a pinned NDK. Source paths are normalized, so the output is byte-identical
-across machines and checkouts.
+across Linux CI checkouts with the pinned toolchain.
 
   build.py --ndk NDK                 write android/core/src/main/jniLibs/<abi>/
   build.py --ndk NDK --check         rebuild and compare with the committed files
