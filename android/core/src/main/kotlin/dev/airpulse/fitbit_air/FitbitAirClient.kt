@@ -54,6 +54,7 @@ import java.util.concurrent.TimeUnit
  * `BLUETOOTH_PERMISSION`. Call [close] when done.
  */
 internal class FitbitAirClient(context: Context) {
+    private var closed = false
     private val appContext: Context = context.applicationContext
     private var secureEvents: AirEventSink? = null
     private var secureCapture: AirSecureEventCapture? = null
@@ -121,6 +122,7 @@ internal class FitbitAirClient(context: Context) {
      * write that is being verified cannot be cancelled (`CANNOT_CANCEL_WRITE`).
      */
     fun cancelOperation(reply: AirReply) {
+        if (closed) return reply.error("CANCELLED", "Fitbit Air client is closed.")
         if (diagnosticEvents != null) {
             eventMonitor?.close()
             eventMonitor = null
@@ -134,15 +136,18 @@ internal class FitbitAirClient(context: Context) {
             reply.success(null)
             return
         }
-        if (activeOperation == Operation.PreviewHaptic ||
-            activeOperation == Operation.SinglePulse || activeOperation is Operation.Tap ||
-            activeOperation is Operation.SetHapticIntensity) {
+        if (verifyingHapticWrite()) {
             reply.error("CANNOT_CANCEL_WRITE", "Wait for the haptic write and verification to finish.")
             return
         }
         finishError("CANCELLED", "Fitbit Air operation cancelled.")
         reply.success(null)
     }
+
+    private fun verifyingHapticWrite(): Boolean =
+        activeOperation == Operation.PreviewHaptic ||
+            activeOperation == Operation.SinglePulse || activeOperation is Operation.Tap ||
+            activeOperation is Operation.SetHapticIntensity
 
     /** Heart-rate sensors nearby, scanned for 8 s: `{devices: [{deviceId, name, rssi}]}`. */
     fun scanHeartRateDevices(reply: AirReply) = withBluetoothPermission(reply, needsScan = true) { startHeartRateScan(reply) }
@@ -181,6 +186,7 @@ internal class FitbitAirClient(context: Context) {
      * connection setup. Google Health keeps syncing.
      */
     fun keepLinkWarm(enabled: Boolean, reply: AirReply) {
+        if (closed) return reply.error("CANCELLED", "Fitbit Air client is closed.")
         if (!enabled) {
             stopWarmLink()
             reply.success(null)
@@ -270,6 +276,7 @@ internal class FitbitAirClient(context: Context) {
     }
 
     fun cancelHeartRate() {
+        if (heartRateEvents == null) return
         heartRateEvents = null
         if (activeOperation == Operation.ReadHeartRate) {
             // Do not emit an error into a stream the consumer cancelled.
@@ -439,16 +446,21 @@ internal class FitbitAirClient(context: Context) {
 
     /** Ends every stream and operation and releases the transport and the warm link. */
     fun close() {
+        if (closed) return
+        closed = true
         cancelFinder()
-        secureEvents = null
-        heartRateEvents = null
         cancelConnection()
         cancelChannelActivity()
-        stopWarmLink()
-        diagnosticEvents = null
-        eventMonitor?.close()
-        eventMonitor = null
-        closeTransport()
+        cancelDeviceEvents()
+        secureEvents = null
+        heartRateEvents = null
+        stopWarmLink(preserveBorrowed = true)
+        // An accepted write still needs verification/restoration and an existing
+        // channel handoff already owns its result. Both have bounded deadlines.
+        if (activeOperation is Operation.Ring) ringStopRequested = true
+        if (activeOperation is Operation.Ring || verifyingHapticWrite() || handoff != null) return
+        if (pendingResult != null) finishError("CANCELLED", "Fitbit Air client is closed.")
+        else closeTransport()
     }
 
     /** Reports permission failures of a passive stream as stream errors. */
@@ -461,7 +473,8 @@ internal class FitbitAirClient(context: Context) {
     }
 
     private fun withBluetoothPermission(reply: AirReply, needsScan: Boolean = false, action: () -> Unit) {
-        if (hasPermissions(appContext, needsScan)) action()
+        if (closed) reply.error("CANCELLED", "Fitbit Air client is closed.")
+        else if (hasPermissions(appContext, needsScan)) action()
         else reply.error("BLUETOOTH_PERMISSION", "Nearby devices permission is required.")
     }
 
@@ -831,12 +844,13 @@ internal class FitbitAirClient(context: Context) {
         startWarmLink(device)
     }
 
-    private fun stopWarmLink() {
+    private fun stopWarmLink(preserveBorrowed: Boolean = false) {
         warmLinkWanted = false
         warmLinkWatchdog?.let(handler::removeCallbacks)
         warmLinkWatchdog = null
         adapterReceiver?.let { runCatching { appContext.unregisterReceiver(it) } }
         adapterReceiver = null
+        if (preserveBorrowed && usingWarmLink) return
         warmLink?.close()
         warmLink = null
     }
@@ -1725,6 +1739,7 @@ internal class FitbitAirClient(context: Context) {
         usingWarmLink = false
         warmLinkUnresponsive = false
         AirTransportLease.release(transportOwner)
+        if (closed) stopWarmLink()
         if (warmLinkWanted && warmLink == null) {
             handler.postDelayed({ if (warmLink == null) rebuildWarmLink("after_fallback") }, 1_000L)
         }

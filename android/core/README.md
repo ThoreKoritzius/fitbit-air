@@ -7,7 +7,9 @@ the notification command queue. The Flutter plugin is a thin adapter over the
 same code (`../src/main/kotlin/.../FitbitAirPlugin.kt`), so both get every fix.
 
 Requirements: Android 7 (API 24) or newer, and a Fitbit Air paired in Google
-Health on the same phone. No internet permission is needed.
+Health on the same phone, with Bluetooth Low Energy available. The bundled
+transport supports arm64-v8a, armeabi-v7a and x86_64. The 64-bit libraries
+support 16 KB pages. No internet permission is needed.
 
 ## Add it
 
@@ -28,7 +30,8 @@ dependencies { implementation(project(":fitbit_air_core")) }
 val air = FitbitAir(context)
 
 // The library never asks for permissions; request these first.
-requestPermissions(FitbitAir.requiredPermissions(), REQUEST_CODE)
+// Continue from the permission result after the user grants access.
+// requestPermissions(FitbitAir.requiredPermissions(), REQUEST_CODE)
 
 air.keepLinkWarm(true)                       // faster commands; off by default
 
@@ -40,6 +43,7 @@ air.tap { result ->                          // the wearer's own strength
 val connection = air.watchConnection { event -> /* event.connected */ }
 connection.cancel()
 
+// At owner teardown, after finishing with the client:
 air.close()
 ```
 

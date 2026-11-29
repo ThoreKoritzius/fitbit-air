@@ -132,7 +132,8 @@ class FitbitAir(context: Context) {
     ): AirSubscription = watch(Stream.FINDER, AirParse::finder, onReading, onError,
         start = client::listenFinder, stop = client::cancelFinder)
 
-    /** Stops every stream and operation, the warm link and the transport. */
+    /** Cancels reads and subscriptions. In-flight writes finish verification and
+     * restoration before the channel is released. Closing twice is safe. */
     fun close() {
         current.clear()
         client.close()
@@ -171,6 +172,7 @@ class FitbitAir(context: Context) {
                 ended = true
             }.let { }
         }
+        if (current.remove(stream) != null) stop()
         current[stream] = sink
         start(sink)
         return AirSubscription {

@@ -66,4 +66,26 @@ class FitbitAirDeviceTest {
         }.getOrThrow()
         assertTrue(event.connected)
     }
+
+    @Test fun closingDuringBatteryReadCompletesWithCancellation() {
+        val result = await<AirBattery>(5) { air, cb ->
+            air.readBattery(cb)
+            air.close()
+            air.close()
+        }
+        assertEquals("CANCELLED", (result.exceptionOrNull() as? FitbitAirException)?.code)
+    }
+
+    @Test fun replacingHeartRateThenCancellingBothHandlesReleasesTransport() {
+        val info = await<AirDeviceInfo> { air, cb ->
+            val first = air.watchHeartRate { }
+            val replacement = air.watchHeartRate { }
+            main.post {
+                first.cancel()
+                replacement.cancel()
+                air.readDeviceInfo(cb)
+            }
+        }.getOrThrow()
+        assertTrue(info.services.isNotEmpty())
+    }
 }
