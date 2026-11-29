@@ -14,8 +14,9 @@ runtime.
 The full license text is included in [`LICENSE-APACHE-2.0`](LICENSE-APACHE-2.0).
 
 The native libraries under `android/src/main/jniLibs/` are built from this
-source by [`tool/native/build.py`](tool/native/build.py) without modification;
-upstream's `NOTICE` is reproduced in
+source by [`tool/native/build.py`](tool/native/build.py) with an Android event-loop
+adaptation in [`android-poll.patch`](tool/native/android-poll.patch).
+Upstream's `NOTICE` is reproduced in
 [`third_party/golden-gate/NOTICE`](third_party/golden-gate/NOTICE).
 
 The Kotlin sources under

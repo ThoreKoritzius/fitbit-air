@@ -1,3 +1,15 @@
+## Unreleased
+
+### Package
+
+- The Android Golden Gate loop now uses `poll()` so it can start and run
+  in a process with high-numbered socket descriptors.
+- **A warm link that hears nothing is repaired while idle.** After 20 minutes
+  without traffic (Google Health normally syncs within that time) it writes
+  its subscription to the Air again; still silent 20 minutes later, it is
+  replaced by a new connection. Before, a deaf warm link was only noticed by
+  the next command, which then paid for a fresh connection.
+
 ## 0.4.2
 
 Air Relay only; the `fitbit_air` package is not republished. Its native
