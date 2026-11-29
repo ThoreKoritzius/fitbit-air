@@ -305,18 +305,21 @@ class CalendarRelayService : Service() {
         // buzzes itself; otherwise the summary that follows buzzes for it.
         val pairsWithSummary = heldForSummary && groupKey != null && groupAlerts.pairsWithSummary(groupKey, postedAt)
         if (silent && !pairsWithSummary) {
-            if (heldForSummary && groupKey != null) groupAlerts.hold(groupKey, RelayGroupAlerts.Message(conversationIds, tone, keyword, postedAt))
+            if (heldForSummary && groupKey != null) groupAlerts.hold(groupKey, RelayGroupAlerts.Message(conversationIds, tone, keyword, postedAt, key))
             record(nextId(), packageName, postedAt, "silent"); return
         }
         val config = RelayRuleStore.read(this)
         // The listener matched against the rules it saw; only keep a rule that still exists.
-        fun resolve(settings: RelayRuleConfig): RelayMatch? {
-            val current = keyword?.takeIf { it in settings.keywords }
-            return if (summaryAlert != null) settings.matchSummary(packageName, summaryAlert, tone, current)
-                else settings.match(packageName, conversationIds, tone, current)
-        }
+        fun resolve(settings: RelayRuleConfig): RelayMatch? =
+            settings.match(packageName, conversationIds, tone, keyword?.takeIf { it in settings.keywords })
+
         val rule = keyword?.takeIf { it in config.keywords }
-        val match = resolve(config)
+        val groupMessage = summaryAlert?.let { config.strongestGroupMessage(packageName, it) }
+        val match = when {
+            summaryAlert == null -> resolve(config)
+            summaryAlert.messages.isEmpty() -> config.matchSummary(packageName, summaryAlert, tone, rule)
+            else -> groupMessage?.second
+        }
         val category = if (rule != null) RelayMatch.KEYWORD_CATEGORY else tone?.takeIf { config.tone.enabled }?.id
         // A muted message leaves the summary's alert for the next message in the group.
         if (match == null) { record(nextId(), packageName, postedAt, "filtered", category = category); return }
@@ -328,7 +331,15 @@ class CalendarRelayService : Service() {
             return
         }
         val seconds = config.apps[packageName]?.repeatSeconds ?: 0
-        if (seconds > 0) reminders.track(RelayReminders.Reminder(key, packageName, ::resolve), seconds)
+        if (seconds > 0) {
+            val child = groupMessage?.first
+            val reminderKey = if (summaryAlert == null) key else child?.key
+            if (reminderKey != null) {
+                reminders.track(RelayReminders.Reminder(reminderKey, packageName) { settings ->
+                    if (child == null) resolve(settings) else settings.matchGroupMessage(packageName, child)
+                }, seconds)
+            }
+        }
         submit(packageName, postedAt, match)
     }
 

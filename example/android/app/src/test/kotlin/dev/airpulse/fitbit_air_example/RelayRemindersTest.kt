@@ -33,6 +33,40 @@ class RelayRemindersTest {
         assertFalse(reminders.current(update))
     }
 
+    @Test fun groupedReminderFollowsTheChildEvenWhenTheSummaryStaysActive() {
+        val groups = RelayGroupAlerts()
+        val config = RelayRuleConfig(apps = mapOf("app" to RelayAppRule(true, repeatSeconds = 30)))
+        val child = RelayGroupAlerts.Message(emptySet(), postedAt = 100, key = "message")
+        groups.hold("inbox", child)
+        val summary = groups.summary("inbox", "summary", android.app.Notification.GROUP_ALERT_SUMMARY, 101)!!
+        val chosen = config.strongestGroupMessage("app", summary)!!.first
+
+        val visible = mutableSetOf("message", "summary", "other-message")
+        val grouped = RelayReminders(
+            { delay, task -> timers[task] = delay; { timers.remove(task); Unit } },
+            visible::contains, { deliveries += it.key },
+        )
+        val tracked = RelayReminders.Reminder(chosen.key!!, "app") { it.matchGroupMessage("app", chosen) }
+        grouped.track(tracked, 30)
+        tick()
+        assertEquals(listOf("message"), deliveries)
+
+        // Exercise the active-key check even if Android missed the removal callback.
+        visible.remove("message")
+        assertTrue("summary" in visible)
+        assertFalse(grouped.current(tracked))
+        tick()
+        assertEquals(listOf("message"), deliveries)
+        assertTrue(timers.isEmpty())
+    }
+
+    @Test fun removedChildDoesNotSupplyTheNextSummaryRule() {
+        val groups = RelayGroupAlerts()
+        groups.hold("inbox", RelayGroupAlerts.Message(emptySet(), postedAt = 100, key = "gone"))
+        groups.removed("gone")
+        assertNull(groups.summary("inbox", "summary", android.app.Notification.GROUP_ALERT_ALL, 101))
+    }
+
     @Test fun missedRemovalIsCaughtBeforeDelivery() {
         reminders.track(reminder("key"), 60)
         active = false
