@@ -38,10 +38,17 @@ class CalendarRelayService : Service() {
     private val calls = RelayCallLifecycle(
         { delay, task -> val run = Runnable(task); handler.postDelayed(run, delay); { handler.removeCallbacks(run) } },
         object : RelayCallLifecycle.Callbacks {
-            override fun ringNotification(packageName: String, key: String, postedAt: Long) = onIncomingCall(packageName, key, postedAt)
-            override fun ringPhoneCall() = onPhoneCallRinging()
+            override fun ringNotification(packageName: String, key: String, postedAt: Long, caller: RelayCaller?) =
+                onIncomingCall(packageName, key, postedAt, caller = caller)
+            override fun ringPhoneCall(caller: RelayCaller?) = onPhoneCallRinging(caller)
+            override fun needsCaller() = RelayRuleStore.read(this@CalendarRelayService).calls.needsCaller
             override fun end(key: String, reason: String) = onCallEnded(key, reason)
-            override fun outcome(key: String, outcome: String) = RelayCallSignals.outcome(key, outcome)
+            override fun outcome(key: String, outcome: String) {
+                // The call state's ring waits for its caller before it reaches onPhoneCallRinging:
+                // log the signal now so the report shows what it waits for.
+                if (key == RelayPhoneCalls.KEY && outcome == "waiting_for_caller") callStateSignal()
+                RelayCallSignals.outcome(key, outcome)
+            }
             override fun isRinging(key: String) = ringingCalls.isRinging(key)
         },
     )
@@ -330,26 +337,31 @@ class CalendarRelayService : Service() {
     private fun showsPhoneCalls(packageName: String): Boolean =
         packageName == defaultDialer() || packageName in inCallApps
 
-    private fun onPhoneCallRinging() {
+    private fun callStateSignal(): String {
         val dialer = defaultDialer() ?: "com.android.phone"
-        val key = RelayPhoneCalls.KEY
-        RelayCallSignals.seen(key, mapOf(
+        RelayCallSignals.seen(RelayPhoneCalls.KEY, mapOf(
             "atMillis" to System.currentTimeMillis(), "package" to dialer, "source" to "call_state", "recognized" to true,
         ))
+        return dialer
+    }
+
+    private fun onPhoneCallRinging(caller: RelayCaller?) {
+        val dialer = callStateSignal()
         android.util.Log.i("AirRelay", "phone call ringing (call state)")
-        onIncomingCall(dialer, key, System.currentTimeMillis(), phoneCall = true)
+        onIncomingCall(dialer, RelayPhoneCalls.KEY, System.currentTimeMillis(), phoneCall = true, caller = caller)
     }
 
     /** A ringing call's notification, posted or re-posted. */
-    internal fun onIncomingCallNotification(packageName: String, key: String, postedAt: Long) =
-        calls.incoming(packageName, key, postedAt, phoneApp = showsPhoneCalls(packageName))
+    internal fun onIncomingCallNotification(packageName: String, key: String, postedAt: Long, caller: RelayCaller?) =
+        calls.incoming(packageName, key, postedAt, phoneApp = showsPhoneCalls(packageName), caller = caller)
 
     /** A call notification says its call no longer rings. */
     internal fun onCallNotRinging(key: String, reason: String) = calls.notRinging(key, reason)
 
-    internal fun onIncomingCall(packageName: String, key: String, postedAt: Long, phoneCall: Boolean = false) {
+    internal fun onIncomingCall(packageName: String, key: String, postedAt: Long, phoneCall: Boolean = false,
+                                caller: RelayCaller? = null) {
         if (!ready || stopping) { RelayCallSignals.outcome(key, "relay_not_ready"); return }
-        val ring = ringingCalls.onIncoming(key) ?: run { RelayCallSignals.outcome(key, "still_ringing"); return }
+        val ring = ringingCalls.onIncoming(key, caller) ?: run { RelayCallSignals.outcome(key, "still_ringing"); return }
         val now = System.currentTimeMillis()
         if (postedAt > now || now - postedAt >= 30_000) { RelayCallSignals.outcome(key, "stale"); return }
         val config = RelayRuleStore.read(this)
@@ -357,6 +369,12 @@ class CalendarRelayService : Service() {
         if (!RelayCallPolicy.accepts(packageName, selectedPackages, phoneCall || isPhoneApp(packageName))) {
             android.util.Log.i("AirRelay", "call from $packageName ignored: app not selected")
             RelayCallSignals.outcome(key, "app_not_selected")
+            record(nextId(), packageName, postedAt, "filtered")
+            return
+        }
+        if (!config.calls.accepts(caller)) {
+            // Only the outcome: who called is never logged or kept.
+            RelayCallSignals.outcome(key, if (caller?.known == true) "caller_not_chosen" else "caller_unknown")
             record(nextId(), packageName, postedAt, "filtered")
             return
         }
@@ -500,7 +518,8 @@ class CalendarRelayService : Service() {
         when {
             !ringingCalls.isRinging(ring) -> "call_ended"
             !config.calls.enabled || packageName == null ||
-                !RelayCallPolicy.accepts(packageName, config.selectedPackages, isPhoneApp(packageName)) -> "filtered"
+                !RelayCallPolicy.accepts(packageName, config.selectedPackages, isPhoneApp(packageName)) ||
+                !config.calls.accepts(ring.caller) -> "filtered"
             else -> null
         }
 

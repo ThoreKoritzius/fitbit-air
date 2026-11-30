@@ -1,6 +1,6 @@
 # Air Relay privacy policy
 
-Last updated: 2026-11-26
+Last updated: 2026-11-30
 
 Air Relay is an independent Android app that turns selected phone
 notifications into vibrations on your Fitbit Air. It is not affiliated with
@@ -23,6 +23,8 @@ and the `fitbit_air` Flutter package it is built on.
 | Message text (only with **Message tone** on or **Keywords** added) | Checked on the phone, in memory, to choose a vibration | Only the category above; the text is discarded immediately |
 | Chat names in your chat apps (only if you save chats) | To give the chats you pick their own vibration, or to buzz only for them | The chat names and identifiers you save |
 | Phone calls (optional Phone permission, asked when you turn on **Incoming calls**) | To ring your Air while a phone call rings and stop when it is answered or ends | Nothing. Only whether a call is ringing is read; never the number, contact or call log |
+| Contacts you pick (only if you choose **Only people you choose** under Incoming calls) | Android's contact picker lets Air Relay read just the phone number you pick, without access to your other contacts | The contact's name, the last nine digits of each number you picked and the contact's lookup key |
+| Who is calling (only with **Only people you choose** on) | The caller's name or number in the ringing call's notification is compared with the contacts you picked, in memory | Nothing; the caller is never stored or added to the history |
 | Nearby devices (Bluetooth) | To connect to your paired Fitbit Air and send vibrations, read its battery, firmware version and signal strength | The last battery reading and firmware version |
 | Notifications (posting) | To show the running relay with pause and stop controls | Nothing |
 
@@ -47,7 +49,8 @@ clipboard so you can attach it to a bug report yourself. It contains no
 message text, but does list the app packages that triggered alerts, and the
 Air's firmware version. To help with call problems it also lists the phone's
 maker and Android version, the default Phone app, and the last few call
-notifications' app and type, never who called. Nothing is sent automatically.
+notifications' app and type, never who called, and only how many callers
+you chose, never their names or numbers. Nothing is sent automatically.
 
 ## Google Play
 

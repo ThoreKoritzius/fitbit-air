@@ -71,7 +71,18 @@ internal object RelayRuleStore {
             RelayCallRule(calls?.optBoolean("enabled") ?: false,
                 calls?.optString("preset", RelayPreset.CURRENT.id)?.let(RelayPreset::parse) ?: RelayPreset.CURRENT,
                 // Saved before calls could ring: ringing is the default.
-                calls?.optBoolean("ring", true) ?: true),
+                calls?.optBoolean("ring", true) ?: true,
+                // Saved before callers could be picked: everyone rings.
+                calls?.optBoolean("onlyCallers", false) ?: false,
+                calls?.optJSONArray("callers")?.let { list ->
+                    (0 until list.length()).map { i ->
+                        val caller = list.getJSONObject(i)
+                        val keys = caller.getJSONArray("numberKeys")
+                        SavedCaller(caller.getString("id"), caller.getString("label"),
+                            if (caller.isNull("lookupKey")) null else caller.getString("lookupKey"),
+                            (0 until keys.length()).map(keys::getString).toCollection(LinkedHashSet()))
+                    }
+                } ?: emptyList()),
             if (keywords == null) emptyList() else (0 until keywords.length()).map { i ->
                 val rule = keywords.getJSONObject(i)
                 val words = rule.getJSONArray("words")
@@ -97,7 +108,11 @@ internal object RelayRuleStore {
                 .put("startMinute", s.startMinute).put("endMinute", s.endMinute)
                 .put("onlyWhileAsleep", s.onlyWhileAsleep))
         json.put("calls", JSONObject().put("enabled", config.calls.enabled).put("preset", config.calls.preset.id)
-            .put("ring", config.calls.ring))
+            .put("ring", config.calls.ring).put("onlyCallers", config.calls.onlyCallers)
+            .put("callers", JSONArray(config.calls.callers.map { caller ->
+                JSONObject().put("id", caller.id).put("label", caller.label)
+                    .put("lookupKey", caller.lookupKey ?: JSONObject.NULL).put("numberKeys", JSONArray(caller.numberKeys.toList()))
+            })))
         val t = config.tone
         json.put("tone", JSONObject().put("enabled", t.enabled).put("urgent", t.urgent?.id ?: JSONObject.NULL)
             .put("negative", t.negative?.id ?: JSONObject.NULL).put("neutral", t.neutral?.id ?: JSONObject.NULL))
@@ -114,6 +129,7 @@ internal object RelayRuleStore {
     @Synchronized fun update(context: Context, change: (RelayRuleConfig) -> RelayRuleConfig) {
         val next = change(read(context))
         require(next.chats.size <= 64)
+        require(next.calls.callers.size <= RelayCallerPolicy.MAX_CALLERS)
         require(next.defaultPreset != RelayPreset.MUTE)
         require(next.onlySavedChats.all { it.matches(packagePattern) })
         require(next.apps.keys.all { it != context.packageName && it.matches(packagePattern) })
@@ -136,6 +152,12 @@ internal object RelayRuleStore {
             "silenceReason" to c.silence.reason(System.currentTimeMillis()),
             "callAlertsSupported" to true, // Every version; kept for older readers.
             "callAlertsEnabled" to c.calls.enabled, "callPreset" to c.calls.preset.id, "callRing" to c.calls.ring,
+            "callOnlyCallers" to c.calls.onlyCallers,
+            // For this phone's own screens; the diagnostic report keeps only the count.
+            "callers" to c.calls.callers.map { caller ->
+                mapOf("id" to caller.id, "label" to caller.label, "numberCount" to caller.numberKeys.size,
+                    "hint" to RelayCallerPolicy.hint(caller))
+            },
             "toneEnabled" to c.tone.enabled, "toneUrgent" to c.tone.urgent?.id,
             "toneNegative" to c.tone.negative?.id, "toneNeutral" to c.tone.neutral?.id,
             "keywordRules" to c.keywords.map { mapOf("words" to it.words, "preset" to it.preset.id) })

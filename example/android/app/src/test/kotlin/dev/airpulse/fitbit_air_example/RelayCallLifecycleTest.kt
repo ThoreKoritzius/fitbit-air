@@ -34,12 +34,18 @@ class RelayCallLifecycleTest {
         val rings = mutableListOf<String>()
         val ends = mutableListOf<String>()
         val outcomes = mutableMapOf<String, String>()
+        /** Who each ring said was calling. */
+        val callers = mutableMapOf<String, RelayCaller?>()
+        var onlyCallers = false
         val lifecycle = RelayCallLifecycle(timers, this)
 
-        override fun ringNotification(packageName: String, key: String, postedAt: Long) {
-            if (ringing.add(key)) rings += key
+        override fun ringNotification(packageName: String, key: String, postedAt: Long, caller: RelayCaller?) {
+            if (ringing.add(key)) { rings += key; callers[key] = caller }
         }
-        override fun ringPhoneCall() { if (ringing.add(RelayPhoneCalls.KEY)) rings += RelayPhoneCalls.KEY }
+        override fun ringPhoneCall(caller: RelayCaller?) {
+            if (ringing.add(RelayPhoneCalls.KEY)) { rings += RelayPhoneCalls.KEY; callers[RelayPhoneCalls.KEY] = caller }
+        }
+        override fun needsCaller() = onlyCallers
         override fun end(key: String, reason: String) {
             if (ringing.remove(key)) ends += key
             lifecycle.ended(key)
@@ -241,5 +247,70 @@ class RelayCallLifecycleTest {
         val (_, relay) = setup()
         relay.lifecycle.incoming("com.whatsapp", "wa", 0, phoneApp = false)
         assertEquals(listOf("wa"), relay.rings)
+    }
+
+    private val mum = RelayCaller(names = setOf("Mum"), uris = setOf("tel:+4917612345678"))
+
+    @Test fun `with only my callers the call state rings with the caller its notification named`() {
+        val (timers, relay) = setup()
+        relay.onlyCallers = true
+        relay.lifecycle.incoming("dialer", "n", 0, phoneApp = true, caller = mum)
+        timers.advanceTo(300)
+        relay.lifecycle.callState(PhoneCallState.RINGING)
+        assertEquals(listOf(phone), relay.rings)
+        assertEquals(mum, relay.callers[phone])
+    }
+
+    @Test fun `with only my callers the call state waits for a late notification to name the caller`() {
+        val (timers, relay) = setup()
+        relay.onlyCallers = true
+        relay.lifecycle.callState(PhoneCallState.RINGING)
+        assertTrue(relay.rings.isEmpty())
+        assertEquals("waiting_for_caller", relay.outcomes[phone])
+        // Some phones post the call notification seconds after the call state.
+        timers.advanceTo(4_000)
+        relay.lifecycle.incoming("dialer", "n", 4_000, phoneApp = true, caller = mum)
+        assertEquals(listOf(phone), relay.rings)
+        assertEquals(mum, relay.callers[phone])
+        assertEquals("via_call_state", relay.outcomes["n"])
+    }
+
+    @Test fun `a caller never named does not ring and does not carry over to the next call`() {
+        val (timers, relay) = setup()
+        relay.onlyCallers = true
+        relay.lifecycle.callState(PhoneCallState.RINGING)
+        relay.lifecycle.incoming("dialer", "n", 0, phoneApp = true, caller = RelayCaller())
+        timers.advanceTo(30_000)
+        assertTrue(relay.rings.isEmpty())
+        relay.lifecycle.callState(PhoneCallState.IDLE)
+        relay.lifecycle.callState(PhoneCallState.RINGING)
+        assertTrue(relay.rings.isEmpty())
+        assertEquals("waiting_for_caller", relay.outcomes[phone])
+    }
+
+    @Test fun `an earlier call's caller is forgotten once that call ends`() {
+        val (timers, relay) = setup()
+        relay.onlyCallers = true
+        relay.lifecycle.incoming("dialer", "n", 0, phoneApp = true, caller = mum)
+        relay.lifecycle.callState(PhoneCallState.RINGING)
+        relay.lifecycle.callState(PhoneCallState.IDLE)
+        relay.lifecycle.ended(phone)
+        timers.advanceTo(5_000)
+        relay.lifecycle.callState(PhoneCallState.RINGING)
+        assertEquals(listOf(phone), relay.rings)
+        assertEquals("waiting_for_caller", relay.outcomes[phone])
+    }
+
+    @Test fun `without only my callers the call state rings at once`() {
+        val (_, relay) = setup()
+        relay.lifecycle.callState(PhoneCallState.RINGING)
+        assertEquals(listOf(phone), relay.rings)
+        assertNull(relay.callers[phone])
+    }
+
+    @Test fun `app calls pass their caller along`() {
+        val (_, relay) = setup()
+        relay.lifecycle.incoming("com.whatsapp", "wa", 0, phoneApp = false, caller = mum)
+        assertEquals(mum, relay.callers["wa"])
     }
 }

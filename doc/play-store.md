@@ -14,6 +14,8 @@ the app's data handling or permissions change.
   - Other: `WAKE_LOCK`, `POST_NOTIFICATIONS` and `RECEIVE_BOOT_COMPLETED`, plus the notification listener service.
   - Optional, asked only when turning on Rules → Incoming calls: `READ_PHONE_STATE`, to read whether a phone call is
     ringing (call state only; never the number, call log or contacts).
+  - No Contacts permission: *Only people you choose* uses Android's contact picker
+    (`ACTION_PICK`), which grants access to the one picked number only.
     The boot permission only resumes the relay after a restart if the user left it on.
   - **No `INTERNET` permission.**
 

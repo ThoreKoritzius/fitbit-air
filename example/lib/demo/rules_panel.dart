@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'apps_page.dart';
+import 'calls_page.dart';
 import 'chats_page.dart';
 import 'demo_controller.dart';
 import 'keywords_page.dart';
 import 'message_tone_page.dart';
-import 'relay_settings.dart';
 import 'settings_section.dart';
 import 'vibration_editor.dart';
 
@@ -68,26 +68,7 @@ class RulesPanel extends StatelessWidget {
               onTap: () => _open(context, KeywordsPage(controller: state)),
             ),
             if (settings.callAlertsSupported)
-              ListTile(
-                key: const ValueKey('call-vibration'),
-                leading: const Icon(Icons.phone_in_talk_outlined),
-                title: const Text('Incoming calls'),
-                subtitle: Text(
-                  settings.callAlertsEnabled ? callModeLabel(settings) : 'Off',
-                ),
-                trailing: Switch(
-                  key: const ValueKey('incoming-calls'),
-                  value: settings.callAlertsEnabled,
-                  onChanged: busy
-                      ? null
-                      : (enabled) => perform(() => _setCalls(state, enabled)),
-                ),
-                onTap: busy
-                    ? null
-                    : settings.callAlertsEnabled
-                    ? () => _editCallMode(context, state)
-                    : () => perform(() => _setCalls(state, true)),
-              ),
+              CallsRow(controller: state, perform: perform),
           ],
         ),
         SettingsSection(
@@ -178,98 +159,6 @@ class RulesPanel extends StatelessWidget {
       ],
     );
   }
-}
-
-/// Turning calls on also asks for the Phone permission, so phone calls come
-/// straight from Android. Declining keeps calls working from notifications.
-Future<void> _setCalls(DemoController state, bool enabled) async {
-  await state.setCallAlertsEnabled(enabled);
-  if (enabled && !state.phoneCallAccess) {
-    await state.allowPhoneCalls(openSettings: false);
-  }
-}
-
-/// How an incoming call buzzes: a ring by default, or one of the vibrations once.
-String callModeLabel(RelaySettings settings) => settings.callRing
-    ? 'Rings until you answer'
-    : '${settings.callPreset.label} · Once per call';
-
-Future<void> _editCallMode(BuildContext context, DemoController state) async {
-  final settings = state.settings;
-  // null stands for ringing.
-  final current = settings.callRing ? null : settings.callPreset;
-  final chosen = await showModalBottomSheet<({VibrationPreset? preset})>(
-    context: context,
-    useSafeArea: true,
-    isScrollControlled: true,
-    builder: (context) => SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(8, 16, 8, 8),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: Text(
-                'Incoming calls',
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-            ),
-            RadioGroup<VibrationPreset?>(
-              groupValue: current,
-              onChanged: (value) => Navigator.pop(context, (preset: value)),
-              child: Column(
-                children: [
-                  const RadioListTile<VibrationPreset?>(
-                    key: ValueKey('call-mode-ring'),
-                    value: null,
-                    title: Text('Ring until you answer'),
-                    subtitle: Text(
-                      'About one pulse a second while the call rings',
-                    ),
-                  ),
-                  for (final preset in VibrationPreset.values.where(
-                    (p) => p != VibrationPreset.mute,
-                  ))
-                    RadioListTile<VibrationPreset?>(
-                      key: ValueKey('call-mode-${preset.id}'),
-                      value: preset,
-                      title: Text(preset.label),
-                      subtitle: const Text('Once per call'),
-                    ),
-                ],
-              ),
-            ),
-            if (!state.phoneCallAccess) ...[
-              const Divider(),
-              ListTile(
-                key: const ValueKey('allow-phone-calls'),
-                leading: const Icon(Icons.dialer_sip_outlined),
-                title: const Text('Allow phone access'),
-                subtitle: const Text(
-                  'Phone calls ring more reliably on some phones. Only '
-                  'whether a call rings, never the number.',
-                ),
-                onTap: () {
-                  Navigator.pop(context);
-                  state.allowPhoneCalls();
-                },
-              ),
-            ],
-          ],
-        ),
-      ),
-    ),
-  );
-  if (chosen == null || chosen.preset == current || !context.mounted) return;
-  final preset = chosen.preset;
-  await attemptSave(
-    context,
-    () => preset == null
-        ? state.saveCallPreset(settings.callPreset, ring: true)
-        : state.saveCallPreset(preset),
-  );
 }
 
 void _open(BuildContext context, Widget page) =>

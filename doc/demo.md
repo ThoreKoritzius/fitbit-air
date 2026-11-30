@@ -204,6 +204,19 @@ and once the call state reports the call ringing, the notification coming and
 going no longer stops the Air. Calls from
 other apps still come from their notifications.
 
+Under **Who can ring** on the Incoming calls page, *Only people you choose*
+limits ringing to contacts picked with Android's contact picker (no Contacts
+permission: Android grants access to the one picked number). The caller comes
+from the ringing call's notification: the contact link or `tel:` number phone
+apps attach for Do Not Disturb, the CallStyle person, and the title. Phone
+calls match by contact or number (last nine digits, so `+49 176 …` and
+`0176 …` agree), app calls such as WhatsApp by the contact's name. Picking a
+contact again adds its other number. While the call state is available it
+cannot say who calls, so its ring waits for the Phone app's notification to
+name the caller and starts then; a call whose notification names nobody stays
+quiet. The diagnostic report shows `waiting_for_caller`, `caller_unknown` or
+`caller_not_chosen` as the call's outcome, never the caller.
+
 A ringing call takes priority over messages in the same queued burst. If a
 call stops ringing before dispatch, its vibration is skipped. Pause and quiet
 hours apply; "Only when the screen is off" does not, because a ringing call
