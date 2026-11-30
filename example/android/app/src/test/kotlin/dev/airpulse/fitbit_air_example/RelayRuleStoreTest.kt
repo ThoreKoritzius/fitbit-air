@@ -13,6 +13,19 @@ class RelayRuleStoreTest {
         assertEquals(RelayCallRule(), RelayRuleStore.decode(encoded).calls)
     }
 
+    @Test fun `picked callers round trip and older settings let everyone ring`() {
+        val expected = RelayRuleConfig(calls = RelayCallRule(true, onlyCallers = true, callers = listOf(
+            SavedCaller("a", "Mum", "0r1-ABC", linkedSetOf("612345678", "098765432")),
+            SavedCaller("b", "+49 30 1234567", null, setOf("301234567")))))
+        val actual = RelayRuleStore.decode(JSONObject(RelayRuleStore.encode(expected).toString()))
+        assertEquals(expected, actual)
+        assertEquals(listOf("612345678", "098765432"), actual.calls.callers[0].numberKeys.toList())
+        val older = RelayRuleStore.encode(RelayRuleConfig(calls = RelayCallRule(true))).apply {
+            getJSONObject("calls").apply { remove("onlyCallers"); remove("callers") }
+        }
+        assertEquals(RelayCallRule(true), RelayRuleStore.decode(older).calls)
+    }
+
     @Test fun `settings round trip preserves inheritance mute pause and quiet window`() {
         val expected = RelayRuleConfig(RelayPreset.DOUBLE,
             mapOf("com.whatsapp" to RelayAppRule(true, RelayPreset.LOW), "com.calendar" to RelayAppRule(false)),
