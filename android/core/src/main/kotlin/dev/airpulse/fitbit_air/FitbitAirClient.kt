@@ -100,8 +100,12 @@ internal class FitbitAirClient(context: Context) {
     private var rxSource: RxSource? = null
     private var stack: Stack? = null
     private var endpoint: CoapEndpoint? = null
-    private val gattCallbacks = AirSessionCallbacks({ gatt }) { action -> handler.post { action() } }
-    private val sessionCallbacks = AirSessionCallbacks({ endpoint }) { action -> handler.post { action() } }
+    private val gattCallbacks = AirSessionCallbacks({ gatt }, onServiceDied = ::bluetoothServiceDied) { action ->
+        handler.post { action() }
+    }
+    private val sessionCallbacks = AirSessionCallbacks({ endpoint }, onServiceDied = ::bluetoothServiceDied) { action ->
+        handler.post { action() }
+    }
     private val disposables = CompositeDisposable()
     private val txQueue = AirTxQueue()
     private var sessionStarted = false
@@ -1596,7 +1600,23 @@ internal class FitbitAirClient(context: Context) {
         postSettings(coap, AirHapticSettings.write(intensity))
 
     @SuppressLint("MissingPermission")
-    private fun writeNextPacket(activeGatt: BluetoothGatt?) {
+    /**
+     * Android's Bluetooth service died under a command ([AirBluetoothService]): end it
+     * instead of crashing. A packet may already have reached the Air, so delivery is
+     * uncertain and it is never retried.
+     */
+    private fun bluetoothServiceDied(error: Throwable) {
+        android.util.Log.w("FitbitAir", "Bluetooth service stopped: ${error.javaClass.simpleName}")
+        AirTransportDiagnostics.recordLinkRecovery("bluetooth_service_died")
+        finishError("GATT_DISCONNECTED", "Android's Bluetooth service stopped; delivery is uncertain.")
+    }
+
+    /** Also called outside the callback dispatcher (retries), so it guards itself. */
+    private fun writeNextPacket(activeGatt: BluetoothGatt?) = AirBluetoothService.guard({ error ->
+        handler.post { if (gatt === activeGatt) bluetoothServiceDied(error) }
+    }) { writePacket(activeGatt) }
+
+    private fun writePacket(activeGatt: BluetoothGatt?) {
         if (activeGatt == null) return
         val characteristic = txCharacteristic ?: return
         val packet = txQueue.next(activeGatt) ?: return

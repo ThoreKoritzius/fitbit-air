@@ -28,6 +28,15 @@
 
 ### Package
 
+- **No crash when Android's Bluetooth service dies.** When the Bluetooth
+  stack crashes or restarts mid-command, every `BluetoothGatt` call throws a
+  `RuntimeException` wrapping `DeadObjectException`; from the tracker-channel
+  write it crashed Air Relay (seen in Play crash reports from 0.4.2, both in a
+  session and in the Google Health handoff). The write, every GATT callback of
+  a command, the warm link, the finder and the diagnostic monitors now catch
+  it: a command fails with `GATT_DISCONNECTED` (delivery uncertain, never
+  retried), the finder searches again, and a monitor ends its stream.
+
 - **Recover from an Air that stops answering.** After a run of Bluetooth
   connection timeouts, Android can keep the Air "connected" while nothing
   gets through, for every app, until Bluetooth is switched off and on. A
