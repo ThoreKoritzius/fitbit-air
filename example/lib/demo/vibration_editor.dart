@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'demo_controller.dart';
 import 'relay_settings.dart';
+import 'settings_section.dart';
 
 Future<void> editVibration(
   BuildContext context,
@@ -17,6 +20,7 @@ Future<void> editVibration(
   context: context,
   isScrollControlled: true,
   useSafeArea: true,
+  showDragHandle: true,
   builder: (context) => _VibrationEditor(
     controller: controller,
     title: title,
@@ -59,6 +63,7 @@ class _VibrationEditorState extends State<_VibrationEditor> {
   bool working = false;
   String? error;
   String? feedback;
+  Timer? _sentTimer;
   @override
   void initState() {
     super.initState();
@@ -71,6 +76,7 @@ class _VibrationEditorState extends State<_VibrationEditor> {
 
   @override
   void dispose() {
+    _sentTimer?.cancel();
     widget.controller.removeListener(_refresh);
     super.dispose();
   }
@@ -88,7 +94,12 @@ class _VibrationEditorState extends State<_VibrationEditor> {
         Navigator.pop(context);
         return;
       }
-      setState(() => feedback = 'Command verified. Did you feel it?');
+      setState(() => feedback = 'sent');
+      // Back to "Try it" after a moment, ready for the next try.
+      _sentTimer?.cancel();
+      _sentTimer = Timer(const Duration(seconds: 2), () {
+        if (mounted && feedback == 'sent') setState(() => feedback = null);
+      });
     } catch (_) {
       if (mounted) {
         setState(
@@ -106,108 +117,187 @@ class _VibrationEditorState extends State<_VibrationEditor> {
     final inherited =
         widget.inheritedPreset ?? widget.controller.settings.defaultPreset;
     final effective = selected ?? inherited;
-    return FractionallySizedBox(
-      heightFactor: .9,
-      child: ListView(
-        padding: const EdgeInsets.all(24),
+    final sent = feedback == 'sent';
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final controller = widget.controller;
+    final quiet =
+        controller.relayRunning && controller.settings.silenceReason != null;
+    final canTry =
+        !working &&
+        !controller.busy &&
+        !controller.previewing &&
+        !controller.changingRelay &&
+        !quiet &&
+        effective != VibrationPreset.mute;
+    final presets = VibrationPreset.values.where(
+      (p) => widget.allowMute || p != VibrationPreset.mute,
+    );
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * .9,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  widget.title,
-                  style: Theme.of(context).textTheme.headlineSmall,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 12, 0),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(widget.title, style: theme.textTheme.titleLarge),
                 ),
-              ),
-              IconButton(
-                tooltip: 'Close',
-                onPressed: working ? null : () => Navigator.pop(context),
-                icon: const Icon(Icons.close),
-              ),
-            ],
+                IconButton(
+                  tooltip: 'Close',
+                  onPressed: working ? null : () => Navigator.pop(context),
+                  icon: const Icon(Icons.close),
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 8),
-          const Text('Choose a vibration. Trying it does not save changes.'),
-          if (widget.allowDefault)
-            ListTile(
-              key: const ValueKey('preset-default'),
-              title: Text(widget.inheritLabel),
-              subtitle: Text(inherited.label),
-              leading: Icon(
-                selected == null
-                    ? Icons.radio_button_checked
-                    : Icons.radio_button_off,
-              ),
-              onTap: working ? null : () => setState(() => selected = null),
-            ),
-          for (final preset in VibrationPreset.values.where(
-            (p) => widget.allowMute || p != VibrationPreset.mute,
-          ))
-            ListTile(
-              key: ValueKey('preset-${preset.id}'),
-              title: Text(preset.label),
-              subtitle: Text(preset.description),
-              leading: Icon(
-                selected == preset
-                    ? Icons.radio_button_checked
-                    : Icons.radio_button_off,
-              ),
-              onTap: working ? null : () => setState(() => selected = preset),
-            ),
-          if (effective.intensity != null)
-            const Padding(
-              padding: EdgeInsets.all(12),
-              child: Text(
-                'Low and high change the band’s vibration strength. It keeps that strength afterward, including for other apps.',
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
+            child: Text(
+              'Pick how it feels. Trying it doesn’t save.',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: colors.onSurfaceVariant,
               ),
             ),
-          const SizedBox(height: 12),
-          OutlinedButton.icon(
-            key: const ValueKey('preview-rule'),
-            onPressed:
-                working ||
-                    widget.controller.busy ||
-                    widget.controller.previewing ||
-                    widget.controller.changingRelay ||
-                    (widget.controller.relayRunning &&
-                        widget.controller.settings.silenceReason != null) ||
-                    effective == VibrationPreset.mute
-                ? null
-                : () => run(() => widget.controller.previewPreset(effective)),
-            icon: working
-                ? const SizedBox.square(
-                    dimension: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.vibration),
-            label: Text(working ? 'Working…' : 'Try this vibration'),
           ),
-          if (widget.controller.relayRunning &&
-              widget.controller.settings.silenceReason != null)
-            const Text(
-              'Resume notifications or leave quiet hours before trying a vibration.',
+          Flexible(
+            child: ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              children: [
+                SettingsSection(
+                  title: 'Vibration',
+                  children: [
+                    RadioGroup<VibrationPreset?>(
+                      groupValue: selected,
+                      onChanged: (value) {
+                        if (!working) {
+                          setState(() {
+                            selected = value;
+                            feedback = null;
+                          });
+                        }
+                      },
+                      child: Column(
+                        children: [
+                          if (widget.allowDefault)
+                            RadioListTile<VibrationPreset?>(
+                              key: const ValueKey('preset-default'),
+                              value: null,
+                              title: Text(widget.inheritLabel),
+                              subtitle: RowSummary(inherited.label),
+                            ),
+                          for (final preset in presets)
+                            RadioListTile<VibrationPreset?>(
+                              key: ValueKey('preset-${preset.id}'),
+                              value: preset,
+                              title: Text(preset.label),
+                              subtitle: RowSummary(preset.description),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                if (widget.additionalSettings case final settings?)
+                  SettingsSection(
+                    title: 'Repeat',
+                    children: [
+                      AbsorbPointer(absorbing: working, child: settings),
+                    ],
+                  ),
+              ],
             ),
-          if (feedback != null)
-            Semantics(liveRegion: true, child: Text(feedback!)),
-          if (error != null)
-            Semantics(
-              liveRegion: true,
-              child: Text(
-                error!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+          // Try and Save stay in reach however long the list is.
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                16,
+                4,
+                16,
+                12 + MediaQuery.viewInsetsOf(context).bottom,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (quiet || error != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          error ??
+                              'Resume notifications or leave quiet hours to try a vibration.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: error != null
+                                ? colors.error
+                                : colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          key: const ValueKey('preview-rule'),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size.fromHeight(48),
+                          ),
+                          onPressed: canTry
+                              ? () => run(
+                                  () => controller.previewPreset(effective),
+                                )
+                              : null,
+                          icon: working
+                              ? const SizedBox.square(
+                                  dimension: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : Icon(sent ? Icons.check : Icons.vibration),
+                          // The result shows on the button itself.
+                          label: Text(
+                            working
+                                ? 'Trying…'
+                                : sent
+                                ? 'Sent'
+                                : 'Try it',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: FilledButton(
+                          key: const ValueKey('save-rule'),
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size.fromHeight(48),
+                          ),
+                          onPressed: working
+                              ? null
+                              : () => run(
+                                  () => widget.onSave(selected),
+                                  save: true,
+                                ),
+                          child: const Text('Save'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
-          if (widget.additionalSettings case final settings?)
-            AbsorbPointer(absorbing: working, child: settings),
-          const SizedBox(height: 12),
-          FilledButton(
-            key: const ValueKey('save-rule'),
-            onPressed: working
-                ? null
-                : () => run(() => widget.onSave(selected), save: true),
-            child: const Text('Save'),
           ),
-          SizedBox(height: MediaQuery.viewInsetsOf(context).bottom + 16),
         ],
       ),
     );
