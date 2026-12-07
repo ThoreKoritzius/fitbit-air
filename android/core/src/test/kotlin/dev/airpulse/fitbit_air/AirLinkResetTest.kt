@@ -21,6 +21,14 @@ class AirLinkResetTest {
         assertFalse(AirLinkReset.needsRelease(AirCommandFailure.NO_REPLY, 1))
     }
 
+    @Test fun aFreshConnectionThatIsSilentTooMeansTheLinkIsStale() {
+        assertTrue(AirLinkReset.silentAfterFallback(fellBackForSilence = true, packetsFromAir = 0))
+        // The Air answered on one of them: an ordinary stall, retried as before.
+        assertFalse(AirLinkReset.silentAfterFallback(fellBackForSilence = true, packetsFromAir = 2))
+        // No silent warm link before: a first fresh connection gets its full attempts.
+        assertFalse(AirLinkReset.silentAfterFallback(fellBackForSilence = false, packetsFromAir = 0))
+    }
+
     @Test fun operationsWaitOnlyWhileTheLinkIsReleased() {
         assertEquals(0L, AirLinkReset.startDelay(nowMillis = 10_000, releasedUntilMillis = 0))
         assertEquals(1_500L, AirLinkReset.startDelay(nowMillis = 10_000, releasedUntilMillis = 11_500))

@@ -794,6 +794,21 @@ internal class FitbitAirClient(context: Context) {
         connectFresh(device, callback)
     }
 
+    /**
+     * The warm link and the fresh connection that replaced it were both silent:
+     * the link itself is stale. Nothing was sent, so fail now as
+     * [AirCommandFailure.NO_REPLY] and let go of the link ([AirLinkReset]),
+     * rather than waiting out two more handshake attempts on it.
+     */
+    private fun giveUpOnSilentLink() {
+        handshakeDeadline?.let(handler::removeCallbacks)
+        handshakeDeadline = null
+        android.util.Log.d("FitbitAir", "fresh connection silent too; releasing the link")
+        AirTransportDiagnostics.recordLinkRecovery("silent_after_fallback")
+        releaseLink = true
+        finishError(AirCommandFailure.NO_REPLY, "The Air sent nothing back on either connection; nothing was sent to it.")
+    }
+
     @SuppressLint("MissingPermission")
     private fun startWarmLink(device: BluetoothDevice) {
         warmLinkWanted = true
@@ -1107,10 +1122,16 @@ internal class FitbitAirClient(context: Context) {
             handler.postDelayed(deadline, HANDSHAKE_RETRY_MS)
             sessionRxPackets = 0
             warmSilenceCheck?.let(handler::removeCallbacks)
-            warmSilenceCheck = if (!usingWarmLink) null else Runnable {
+            // The same silence window guards the warm link and, after it was abandoned for
+            // silence, the fresh connection that replaced it ([AirLinkReset.silentAfterFallback]).
+            val fellBackForSilence = !usingWarmLink && warmLinkFallback == "silent"
+            warmSilenceCheck = if (!usingWarmLink && !fellBackForSilence) null else Runnable {
                 warmSilenceCheck = null
-                if (endpoint === coap && !sessionStarted && usingWarmLink && sessionRxPackets == 0) {
+                if (endpoint !== coap || sessionStarted || sessionRxPackets != 0) return@Runnable
+                if (usingWarmLink) {
                     abandonSilentWarmLink(device)
+                } else if (AirLinkReset.silentAfterFallback(fellBackForSilence, operationRxPackets)) {
+                    giveUpOnSilentLink()
                 }
             }.also { handler.postDelayed(it, WARM_SILENCE_MS) }
             newStack.start()

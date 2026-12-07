@@ -26,7 +26,10 @@
   instead of `HANDSHAKE_TIMEOUT`, skips the pointless Google Health handoff,
   and lets go of the link for 2.5 s so Android drops it; the next command
   connects afresh. A stall where the Air does answer is still
-  `HANDSHAKE_TIMEOUT`.
+  `HANDSHAKE_TIMEOUT`. When the warm link was already abandoned for silence
+  and the fresh connection hears nothing in the same 2 s window, the command
+  gives up at once instead of waiting out two more 6 s handshake attempts, so
+  a failure takes about 4.5 s instead of 14 s.
 
 - **Kotlin API for Android apps without Flutter** (`android/core`, see its
   README): `FitbitAir` with the same operations, typed results and error codes

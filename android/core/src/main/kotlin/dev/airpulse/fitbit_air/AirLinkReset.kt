@@ -29,6 +29,16 @@ internal object AirLinkReset {
     fun needsRelease(code: String, packetsFromAir: Int): Boolean =
         code == AirCommandFailure.NO_REPLY && packetsFromAir == 0
 
+    /**
+     * Whether the link itself is stale: the warm link was abandoned for silence
+     * and the fresh connection that replaced it heard nothing in the same
+     * window. A healthy Air's first packet arrives within about a second
+     * (0.06–1.0 s in field logs), so two silent windows in a row say more
+     * than two more handshake attempts would.
+     */
+    fun silentAfterFallback(fellBackForSilence: Boolean, packetsFromAir: Int): Boolean =
+        fellBackForSilence && packetsFromAir == 0
+
     /** How long a new operation waits so it does not grab the link back mid-release. */
     fun startDelay(nowMillis: Long, releasedUntilMillis: Long): Long =
         (releasedUntilMillis - nowMillis).coerceIn(0, RELEASE_MS)
