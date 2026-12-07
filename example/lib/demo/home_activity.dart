@@ -121,6 +121,24 @@ String activityDay(BuildContext context, DateTime at) {
 String activityTime(BuildContext context, DateTime? at) =>
     at == null ? '' : TimeOfDay.fromDateTime(at).format(context);
 
+/// Opens everything the relay did, optionally filtered to one kind.
+Future<void> openActivityPage(
+  BuildContext context, {
+  required DemoController controller,
+  required VoidCallback exportReport,
+  required void Function(Future<void> Function()) perform,
+  ActivityKind? filter,
+}) => Navigator.of(context).push(
+  MaterialPageRoute<void>(
+    builder: (_) => ActivityPage(
+      controller: controller,
+      exportReport: exportReport,
+      perform: perform,
+      initialFilter: filter,
+    ),
+  ),
+);
+
 /// Recent activity on Home: today's tally, the last few alerts, and the way to
 /// everything else.
 class HomeActivity extends StatelessWidget {
@@ -137,15 +155,12 @@ class HomeActivity extends StatelessWidget {
   static const _shown = 5;
 
   void _openAll(BuildContext context, [ActivityKind? filter]) =>
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => ActivityPage(
-            controller: controller,
-            exportReport: exportReport,
-            perform: perform,
-            initialFilter: filter,
-          ),
-        ),
+      openActivityPage(
+        context,
+        controller: controller,
+        exportReport: exportReport,
+        perform: perform,
+        filter: filter,
       );
 
   @override
@@ -186,10 +201,7 @@ class HomeActivity extends StatelessWidget {
           child: Row(
             children: [
               Expanded(
-                child: Text(
-                  'Recent activity',
-                  style: theme.textTheme.titleMedium,
-                ),
+                child: Text('Latest', style: theme.textTheme.titleMedium),
               ),
               if (items.isNotEmpty)
                 // The chips' own padding would pull the last one off the edge.

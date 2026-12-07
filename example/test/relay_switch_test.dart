@@ -1,6 +1,6 @@
 import 'package:fitbit_air_example/demo/app_theme.dart';
 import 'package:fitbit_air_example/demo/demo_controller.dart';
-import 'package:fitbit_air_example/demo/relay_toggle_button.dart';
+import 'package:fitbit_air_example/demo/relay_switch.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -30,7 +30,7 @@ void main() {
         tester.pumpWidget(
           MaterialApp(
             home: Scaffold(
-              body: RelayToggleButton(
+              body: RelaySwitch(
                 running: running,
                 transition: transition,
                 onPressed: () => taps++,
@@ -65,7 +65,7 @@ void main() {
               body: Center(
                 child: SizedBox(
                   width: 280,
-                  child: RelayToggleButton(
+                  child: RelaySwitch(
                     running: running,
                     transition: transition,
                     onPressed: () {},
@@ -105,7 +105,7 @@ void main() {
             body: Center(
               child: SizedBox(
                 width: 272,
-                child: RelayToggleButton(
+                child: RelaySwitch(
                   running: false,
                   transition: transition,
                   onPressed: () => taps++,
@@ -122,10 +122,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 180));
       expect(find.byIcon(Icons.hourglass_top), findsOneWidget);
       expect(find.byType(CircularProgressIndicator), findsNothing);
-      expect(
-        tester.widget<FilledButton>(button).style!.animationDuration,
-        Duration.zero,
-      );
+      expect(tester.widget<Switch>(button).onChanged, isNull);
       expect(tester.getRect(button), rect);
       await tester.tap(button);
       expect(taps, 0);
@@ -137,10 +134,12 @@ void main() {
   testWidgets('leaving the screen cancels deferred progress', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
-        home: RelayToggleButton(
-          running: false,
-          transition: RelayTransition.starting,
-          onPressed: () {},
+        home: Scaffold(
+          body: RelaySwitch(
+            running: false,
+            transition: RelayTransition.starting,
+            onPressed: () {},
+          ),
         ),
       ),
     );
