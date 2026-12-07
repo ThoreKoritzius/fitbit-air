@@ -56,7 +56,8 @@ internal class AirEventMonitor(
 
     private fun connect(device: BluetoothDevice) {
         handler.postDelayed(deadline, 15_000)
-        gatt = device.connectGatt(context, false, object : BluetoothGattCallback() {
+        // Also runs from a timer after a link release: a refused connection ends the stream.
+        gatt = AirMonitorConnect.open("EVENT_CONNECT", ::error) { device.connectGatt(context, false, object : BluetoothGattCallback() {
             override fun onConnectionStateChange(g: BluetoothGatt, status: Int, state: Int) {
                 handler.post {
                     if (closed || g !== gatt) return@post
@@ -116,7 +117,7 @@ internal class AirEventMonitor(
             override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic) {
                 if (Build.VERSION.SDK_INT < 33) notification(g, c, c.value?.copyOf() ?: byteArrayOf())
             }
-        }, BluetoothDevice.TRANSPORT_LE)
+        }, BluetoothDevice.TRANSPORT_LE) }
         if (gatt == null) error("EVENT_CONNECT", "Android did not create a diagnostic connection.")
     }
 

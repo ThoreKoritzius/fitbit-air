@@ -111,3 +111,26 @@ internal class AirDeferredStart<T : Any>(
         return pending
     }
 }
+
+/**
+ * Opens a monitor's own connection to the Air. It can run later from a timer
+ * (after a link release, [AirLinkRelease]) where no caller catches anything,
+ * so a refused connection fails the monitor's stream once instead of escaping
+ * and crashing the app.
+ */
+internal object AirMonitorConnect {
+    /** The connection [connect] made, or null after reporting why through [fail]. */
+    fun <T : Any> open(connectCode: String, fail: (String, String) -> Unit, connect: () -> T?): T? {
+        val connection = try {
+            connect()
+        } catch (_: SecurityException) {
+            fail("BLUETOOTH_PERMISSION", "Nearby devices permission was revoked.")
+            return null
+        } catch (error: Exception) {
+            fail(connectCode, error.message ?: "Could not connect to the Air.")
+            return null
+        }
+        if (connection == null) fail(connectCode, "Android did not create a Bluetooth connection.")
+        return connection
+    }
+}
