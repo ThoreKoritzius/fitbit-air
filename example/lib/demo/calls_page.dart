@@ -5,6 +5,8 @@ import 'relay_settings.dart';
 import 'settings_section.dart';
 
 /// The Rules row for incoming calls: a switch, and the Calls page behind it.
+/// The Rules row for calls: opens [CallsPage] like the other rows, which is
+/// where calls are turned on and off.
 class CallsRow extends StatelessWidget {
   const CallsRow({super.key, required this.controller, required this.perform});
   final DemoController controller;
@@ -13,20 +15,12 @@ class CallsRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = controller;
-    final settings = state.settings;
-    final busy = state.changingRelay;
     return ListTile(
       key: const ValueKey('call-vibration'),
       leading: const Icon(Icons.phone_in_talk_outlined),
       title: const Text('Incoming calls'),
-      subtitle: Text(callsSummary(settings)),
-      trailing: Switch(
-        key: const ValueKey('incoming-calls'),
-        value: settings.callAlertsEnabled,
-        onChanged: busy
-            ? null
-            : (enabled) => perform(() => setCallsEnabled(state, enabled)),
-      ),
+      subtitle: Text(callsSummary(state.settings)),
+      trailing: const Icon(Icons.chevron_right),
       onTap: () => Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => CallsPage(controller: state, perform: perform),

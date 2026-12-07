@@ -1380,14 +1380,16 @@ void main() {
     rules.addAll({'callAlertsSupported': true, 'callAlertsEnabled': true});
     await mount(tester);
     await tap(tester, 'nav-rules');
-    await tap(tester, 'incoming-calls');
+    // Like the other Rules rows, calls open their own page; the switch is there.
+    expect(find.byKey(const ValueKey('incoming-calls')), findsNothing);
+    await tap(tester, 'call-vibration');
+    await tap(tester, 'calls-enabled');
     expect(calls, isNot(contains('allowPhoneCalls')));
-    await tap(tester, 'incoming-calls');
+    await tap(tester, 'calls-enabled');
     expect(calls.where((c) => c == 'allowPhoneCalls'), hasLength(1));
     // Granted now: the sheet no longer offers it.
     await controller.refresh(force: true);
     await tester.pumpAndSettle();
-    await tap(tester, 'call-vibration');
     await tap(tester, 'call-mode');
     expect(find.byKey(const ValueKey('allow-phone-calls')), findsNothing);
     await tester.pumpWidget(const SizedBox());
