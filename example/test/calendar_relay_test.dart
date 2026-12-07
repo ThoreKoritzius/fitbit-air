@@ -724,13 +724,10 @@ void main() {
       startAcknowledgement = Completer<void>();
       await mount(tester);
       final toggle = find.byKey(const ValueKey('relay-toggle'));
-      Color? background(Set<WidgetState> states) => tester
-          .widget<FilledButton>(toggle)
-          .style!
-          .backgroundColor!
-          .resolve(states);
+      bool value() => tester.widget<Switch>(toggle).value;
+      bool tappable() => tester.widget<Switch>(toggle).onChanged != null;
       final initialRect = tester.getRect(toggle);
-      final startColor = background({});
+      expect(value(), isFalse);
       expect(find.text('Notifications off'), findsOneWidget);
       await tester.tap(toggle);
       await tester.pump();
@@ -738,8 +735,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 150));
       expect(find.text('Notifications off'), findsOneWidget);
       expect(find.text('Starting…'), findsOneWidget);
-      expect(tester.widget<FilledButton>(toggle).onPressed, isNull);
-      expect(background({WidgetState.disabled}), startColor);
+      expect(tappable(), isFalse);
+      expect(value(), isFalse);
       expect(tester.getRect(toggle), initialRect);
       startAcknowledgement!.complete();
       await tester.pump();
@@ -759,8 +756,7 @@ void main() {
       expect(find.text('Notifications on'), findsOneWidget);
       expect(find.byKey(const ValueKey('relay-toggle-progress')), findsNothing);
       expect(tester.getRect(toggle), initialRect);
-      final stopColor = background({});
-      expect(stopColor, isNot(startColor));
+      expect(value(), isTrue);
       deferStop = true;
       await tester.tap(toggle);
       await tester.pump();
@@ -768,9 +764,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 150));
       expect(find.text('Notifications on'), findsOneWidget);
       expect(find.text('Stopping…'), findsOneWidget);
-      expect(background({WidgetState.disabled}), stopColor);
+      expect(value(), isTrue);
       expect(tester.getRect(toggle), initialRect);
-      expect(tester.widget<FilledButton>(toggle).onPressed, isNull);
+      expect(tappable(), isFalse);
       running = false;
       stopping = false;
       readyOverride = false;
@@ -778,7 +774,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Notifications off'), findsOneWidget);
       expect(tester.getRect(toggle), initialRect);
-      expect(background({}), startColor);
+      expect(value(), isFalse);
       expect(calls.where((call) => call == 'stop'), hasLength(1));
       await tester.pumpWidget(const SizedBox());
     },
@@ -797,7 +793,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('nav-relay')));
       await tester.pump();
       final toggle = find.byKey(const ValueKey('relay-toggle'));
-      expect(tester.widget<FilledButton>(toggle).onPressed, isNotNull);
+      expect(tester.widget<Switch>(toggle).onChanged, isNotNull);
       await tester.tap(toggle);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 150));
@@ -825,8 +821,8 @@ void main() {
     expect(controller.relayTransition, isNull);
     expect(
       tester
-          .widget<FilledButton>(find.byKey(const ValueKey('relay-toggle')))
-          .onPressed,
+          .widget<Switch>(find.byKey(const ValueKey('relay-toggle')))
+          .onChanged,
       isNotNull,
     );
     expect(find.byKey(const ValueKey('relay-error')), findsOneWidget);
@@ -1132,13 +1128,17 @@ void main() {
         findsOneWidget,
       );
       expect(find.byKey(const ValueKey('relay-toggle')), findsOneWidget);
-      for (final key in [
-        'pause-relay',
-        'home-find-my-air',
-        'home-quiet-hours',
-      ]) {
+      expect(find.byKey(const ValueKey('pause-relay')), findsNothing);
+      for (final key in ['home-find-my-air', 'home-quiet-hours']) {
+        await tester.scrollUntilVisible(
+          find.byKey(ValueKey(key)),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
         expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
       }
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, 2000));
+      await tester.pumpAndSettle();
       // Battery and phone access both apply: the first shows, the other waits.
       expect(find.byKey(const ValueKey('battery-restricted')), findsOneWidget);
       expect(
@@ -1192,7 +1192,7 @@ void main() {
     expect(rules['startMinute'], 1380);
     expect(rules['endMinute'], 360);
     expect(find.textContaining('Quiet hours on'), findsOneWidget);
-    expect(find.text('Quiet on'), findsOneWidget);
+    expect(find.textContaining('On · '), findsOneWidget);
     // It has an action, yet goes away on its own.
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
@@ -1396,8 +1396,8 @@ void main() {
     access = true;
     running = true;
     await mount(tester);
-    await tap(tester, 'pause-relay');
-    await tester.tap(find.text('Pause for 15 minutes'));
+    // Pausing happens from the relay's notification; Home offers Resume.
+    await controller.setPause(15);
     await tester.pumpAndSettle();
     expect(controller.settings.silenceReason, 'paused');
     expect(running, isTrue);
