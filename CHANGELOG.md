@@ -32,9 +32,12 @@
   a failure takes about 4.5 s instead of 14 s.
   The release covers the whole app process: every `FitbitAirClient` (one per
   Flutter engine), its warm link (watchdog and `keepLinkWarm` included) and
-  the finder wait until it ends, and an operation started meanwhile waits too;
-  cancelling or closing fails it with `CANCELLED`, so a ring stopped while it
-  waited never rings. The opt-in channel-activity and device-event streams end
+  the finder wait until it ends, and an operation started meanwhile waits too
+  and counts as busy, so a scan or another command cannot overtake it.
+  `stopRing()` answers a ring that is still waiting with zero pulses, like a
+  ring stopped before its first pulse, so it never rings; cancelling or
+  closing fails a waiting operation with `CANCELLED`, and unsubscribing a
+  stream drops its own waiting start. The opt-in channel-activity and device-event streams end
   with the new `LINK_RESET` error (temporary; listen again) when a release
   begins.
 

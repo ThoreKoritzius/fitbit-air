@@ -63,41 +63,51 @@ internal object AirLinkRelease {
 }
 
 /**
- * One operation waiting for a link release to end before it starts. It is
- * either started or failed, exactly once: cancelling or closing the client
- * fails it, and a cancelled start never runs, so a ring stopped while it
- * waited never rings.
+ * One operation waiting for a link release to end before it starts, tagged
+ * with what it is ([T]). It ends exactly once: started, failed by
+ * [cancel] (cancelling or closing the client, unsubscribing its stream), or
+ * answered by [complete] (stopping a ring that never started). Once ended its
+ * timer does nothing, so a ring stopped while it waited never rings.
  */
-internal class AirDeferredStart(
+internal class AirDeferredStart<T : Any>(
     private val schedule: (Long, Runnable) -> Unit,
     private val unschedule: (Runnable) -> Unit,
 ) {
-    private var waiting: Pending? = null
+    private var waiting: Pending<T>? = null
 
-    private class Pending(val runnable: Runnable, val fail: (String, String) -> Unit)
+    private class Pending<T>(val tag: T, val reply: AirReply, val runnable: Runnable)
+
+    /** What is waiting, or null. */
+    val waitingFor: T? get() = waiting?.tag
 
     val isWaiting: Boolean get() = waiting != null
 
-    /** Runs [start] after [delayMillis], unless [cancel] comes first, which calls [fail]. */
-    fun defer(delayMillis: Long, start: () -> Unit, fail: (String, String) -> Unit) {
+    /** Runs [start] after [delayMillis] unless the wait is ended first; [reply] answers that end. */
+    fun defer(tag: T, delayMillis: Long, reply: AirReply, start: () -> Unit) {
         check(waiting == null) { "An operation is already waiting." }
-        lateinit var pending: Pending
+        lateinit var pending: Pending<T>
         val runnable = Runnable {
             if (waiting !== pending) return@Runnable
             waiting = null
             start()
         }
-        pending = Pending(runnable, fail)
+        pending = Pending(tag, reply, runnable)
         waiting = pending
         schedule(delayMillis, runnable)
     }
 
-    /** Fails the waiting operation with [code]; false when none was waiting. */
-    fun cancel(code: String, message: String): Boolean {
-        val pending = waiting ?: return false
+    /** Fails the waiting operation when it [matches]; false when none did. */
+    fun cancel(code: String, message: String, matches: (T) -> Boolean = { true }): Boolean =
+        end(matches)?.reply?.error(code, message) != null
+
+    /** Answers the waiting operation with [value] instead of starting it, when it [matches]. */
+    fun complete(value: Any?, matches: (T) -> Boolean): Boolean =
+        end(matches)?.reply?.success(value) != null
+
+    private fun end(matches: (T) -> Boolean): Pending<T>? {
+        val pending = waiting?.takeIf { matches(it.tag) } ?: return null
         waiting = null
         unschedule(pending.runnable)
-        pending.fail(code, message)
-        return true
+        return pending
     }
 }

@@ -78,7 +78,7 @@ internal class FitbitAirClient(context: Context) {
     private var operationRxPackets = 0
     /** An operation waiting for a link release to end ([AirLinkRelease]); cancel and close fail it. */
     private val deferredStart by lazy {
-        AirDeferredStart({ delay, run -> handler.postDelayed(run, delay) }, handler::removeCallbacks)
+        AirDeferredStart<Operation>({ delay, run -> handler.postDelayed(run, delay) }, handler::removeCallbacks)
     }
     /** The warm link's reconnect, scheduled for when a release ends. */
     private var warmAfterRelease: Runnable? = null
@@ -122,7 +122,8 @@ internal class FitbitAirClient(context: Context) {
     private var channelHoldOutcome: String? = null
 
     /** True while an operation or the device-event stream holds the transport. */
-    val isBusy: Boolean get() = pendingResult != null || diagnosticEvents != null
+    /** Something holds, or is waiting to take, the transport; every entry point checks this. */
+    val isBusy: Boolean get() = pendingResult != null || diagnosticEvents != null || deferredStart.isWaiting
 
     // Commands
 
@@ -259,6 +260,8 @@ internal class FitbitAirClient(context: Context) {
      */
     fun stopRing() {
         if (activeOperation is Operation.Ring) ringStopRequested = true
+        // A ring still waiting for a link release never starts ([stopWaitingRing]).
+        else stopWaitingRing(deferredStart)
     }
 
     // Streams. Each listen replaces the previous listener of that stream.
@@ -292,6 +295,7 @@ internal class FitbitAirClient(context: Context) {
     fun cancelHeartRate() {
         if (heartRateEvents == null) return
         heartRateEvents = null
+        cancelWaitingStream(deferredStart, Operation.ReadHeartRate)
         if (activeOperation == Operation.ReadHeartRate) {
             // Do not emit an error into a stream the consumer cancelled.
             pendingResult = null
@@ -338,6 +342,7 @@ internal class FitbitAirClient(context: Context) {
 
     fun cancelSecureEvents() {
         secureEvents = null
+        cancelWaitingStream(deferredStart, Operation.CaptureSecureEvents)
         if (activeOperation == Operation.CaptureSecureEvents) {
             pendingResult = null
             activeOperation = null
@@ -498,7 +503,7 @@ internal class FitbitAirClient(context: Context) {
 
     @SuppressLint("MissingPermission")
     private fun startHeartRateScan(result: AirReply) {
-        if (pendingResult != null || diagnosticEvents != null) {
+        if (isBusy) {
             result.error("BUSY", "A Fitbit Air operation is already running.")
             return
         }
@@ -558,7 +563,7 @@ internal class FitbitAirClient(context: Context) {
             result.error("CANCELLED", "Fitbit Air client is closed.")
             return
         }
-        if (pendingResult != null || diagnosticEvents != null || deferredStart.isWaiting) {
+        if (isBusy) {
             result.error("BUSY", "A Fitbit Air operation is already running.")
             return
         }
@@ -567,9 +572,7 @@ internal class FitbitAirClient(context: Context) {
         val address = deviceId ?: findBondedAir()?.address
         val wait = AirLinkRelease.remaining(address, SystemClock.elapsedRealtime())
         if (wait > 0) {
-            deferredStart.defer(wait, { startOperation(result, operation, deviceId) }) { code, message ->
-                result.error(code, message)
-            }
+            deferredStart.defer(operation, wait, result) { startOperation(result, operation, deviceId) }
             return
         }
         val device = if (deviceId == null) findBondedAir() else {
@@ -1855,6 +1858,20 @@ internal class FitbitAirClient(context: Context) {
     }
 
     companion object {
+        /** What a ring stopped before its first pulse reports: nothing sent, nothing to restore. */
+        internal val STOPPED_BEFORE_START: Map<String, Any> = mapOf("pulses" to 0, "restored" to true)
+
+        /**
+         * [stopRing] for a ring still waiting for a link release: it never
+         * starts, and reports zero pulses like a ring stopped before its first.
+         */
+        internal fun stopWaitingRing(deferred: AirDeferredStart<Operation>): Boolean =
+            deferred.complete(STOPPED_BEFORE_START) { it is Operation.Ring }
+
+        /** Unsubscribing a stream drops its own waiting start, never another operation's. */
+        internal fun cancelWaitingStream(deferred: AirDeferredStart<Operation>, stream: Operation): Boolean =
+            deferred.cancel("CANCELLED", "The stream was cancelled.") { it == stream }
+
         /**
          * The runtime permissions a host must hold before calling: Bluetooth
          * connect, plus scan (or location before Android 12) for [scanHeartRateDevices].
@@ -1906,7 +1923,7 @@ internal class FitbitAirClient(context: Context) {
         )
     }
 
-    private sealed interface Operation {
+    internal sealed interface Operation {
         data object ReadHeartRate : Operation
         data object ReadDeviceInfo : Operation
         data object PreviewHaptic : Operation

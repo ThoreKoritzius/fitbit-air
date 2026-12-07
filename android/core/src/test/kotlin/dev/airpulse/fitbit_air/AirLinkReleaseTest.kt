@@ -43,53 +43,99 @@ class AirLinkReleaseTest {
         assertEquals(0, heard)
     }
 
-    /** A handler stand-in: runnables run only when the test says so. */
+    /** A handler stand-in: runnables run only when the test advances it. */
     private class FakeScheduler {
         val posted = mutableListOf<Pair<Long, Runnable>>()
         fun schedule(delay: Long, run: Runnable) { posted += delay to run }
         fun unschedule(run: Runnable) { posted.removeAll { it.second === run } }
-        fun runAll() = posted.toList().also { posted.clear() }.forEach { it.second.run() }
+        fun advancePastCooldown() = posted.toList().also { posted.clear() }.forEach { it.second.run() }
     }
 
-    @Test fun `a ring cancelled while it waits for the release never starts and fails once`() {
-        val scheduler = FakeScheduler()
-        val deferred = AirDeferredStart(scheduler::schedule, scheduler::unschedule)
-        var rang = 0
-        val failures = mutableListOf<String>()
-        deferred.defer(2_000, { rang++ }) { code, _ -> failures += code }
-        assertTrue(deferred.isWaiting)
-        assertEquals(2_000L, scheduler.posted.single().first)
-        // The user taps Stop ringing: cancelOperation finds it waiting.
-        assertTrue(deferred.cancel("CANCELLED", "cancelled"))
+    /** Records how an operation's call was answered. */
+    private class Reply : AirReply {
+        val answers = mutableListOf<String>()
+        var value: Any? = null
+        override fun success(value: Any?) { answers += "success"; this.value = value }
+        override fun error(code: String, message: String) { answers += code }
+    }
+
+    private val scheduler = FakeScheduler()
+    private val deferred = AirDeferredStart<FitbitAirClient.Operation>(scheduler::schedule, scheduler::unschedule)
+    private val ring = FitbitAirClient.Operation.Ring(intensity = 3, gapMillis = 800, maxMillis = 45_000, pulses = null)
+
+    @Test fun `ring then stopRing during the cooldown never rings and reports zero pulses`() {
+        // Air Relay: a call rings during the release, then ends; the worker calls stopRing().
+        val reply = Reply()
+        var pulsesStarted = 0
+        deferred.defer(ring, 2_000, reply) { pulsesStarted++ }
+        assertTrue(FitbitAirClient.stopWaitingRing(deferred))
         assertTrue(scheduler.posted.isEmpty())
-        scheduler.runAll()
-        assertEquals(0, rang)
-        assertEquals(listOf("CANCELLED"), failures)
-        // Closing afterwards has nothing left to fail.
-        assertFalse(deferred.cancel("CANCELLED", "closed"))
-        assertEquals(listOf("CANCELLED"), failures)
+        scheduler.advancePastCooldown()
+        assertEquals(0, pulsesStarted)
+        assertEquals(listOf("success"), reply.answers)
+        assertEquals(FitbitAirClient.STOPPED_BEFORE_START, reply.value)
+        assertEquals(0, (reply.value as Map<*, *>)["pulses"])
+        // A stray stop later must not answer it again.
+        assertFalse(FitbitAirClient.stopWaitingRing(deferred))
+        assertEquals(1, reply.answers.size)
     }
 
-    @Test fun `a late timer after cancelling is ignored`() {
-        val captured = mutableListOf<Runnable>()
-        val deferred = AirDeferredStart({ _, run -> captured += run }, { })
+    @Test fun `stopRing leaves a waiting operation that is not a ring alone`() {
+        val reply = Reply()
         var started = 0
-        deferred.defer(1_000, { started++ }) { _, _ -> }
-        deferred.cancel("CANCELLED", "closed")
-        // Even if the handler still delivers the old runnable, it does nothing.
+        deferred.defer(FitbitAirClient.Operation.ReadBattery, 2_000, reply) { started++ }
+        assertFalse(FitbitAirClient.stopWaitingRing(deferred))
+        scheduler.advancePastCooldown()
+        assertEquals(1, started)
+        assertTrue(reply.answers.isEmpty())
+    }
+
+    @Test fun `unsubscribing a stream drops its own waiting start and nothing else`() {
+        val heartRate = Reply()
+        var started = 0
+        deferred.defer(FitbitAirClient.Operation.ReadHeartRate, 2_000, heartRate) { started++ }
+        // Secure events were not the one waiting: nothing happens.
+        assertFalse(FitbitAirClient.cancelWaitingStream(deferred, FitbitAirClient.Operation.CaptureSecureEvents))
+        assertTrue(deferred.isWaiting)
+        assertTrue(FitbitAirClient.cancelWaitingStream(deferred, FitbitAirClient.Operation.ReadHeartRate))
+        scheduler.advancePastCooldown()
+        assertEquals(0, started)
+        assertEquals(listOf("CANCELLED"), heartRate.answers)
+        assertFalse(deferred.isWaiting)
+    }
+
+    @Test fun `cancelling or closing fails a waiting operation once and it never starts`() {
+        val reply = Reply()
+        var started = 0
+        deferred.defer(ring, 2_000, reply) { started++ }
+        assertTrue(deferred.cancel("CANCELLED", "cancelled"))
+        assertFalse(deferred.cancel("CANCELLED", "closed"))
+        scheduler.advancePastCooldown()
+        assertEquals(0, started)
+        assertEquals(listOf("CANCELLED"), reply.answers)
+    }
+
+    @Test fun `a late timer after the wait ended is ignored`() {
+        val captured = mutableListOf<Runnable>()
+        val late = AirDeferredStart<FitbitAirClient.Operation>({ _, run -> captured += run }, { })
+        var started = 0
+        late.defer(ring, 1_000, Reply()) { started++ }
+        FitbitAirClient.stopWaitingRing(late)
         captured.single().run()
         assertEquals(0, started)
     }
 
-    @Test fun `a waiting operation starts once when the release ends and blocks a second one`() {
-        val scheduler = FakeScheduler()
-        val deferred = AirDeferredStart(scheduler::schedule, scheduler::unschedule)
+    @Test fun `a waiting operation counts as busy until it starts once`() {
+        val reply = Reply()
         var started = 0
-        deferred.defer(500, { started++ }) { _, _ -> fail("must not fail") }
-        assertThrows<IllegalStateException> { deferred.defer(500, { }) { _, _ -> } }
-        scheduler.runAll()
+        deferred.defer(ring, 500, reply) { started++ }
+        // isBusy includes it: a scan or another command is refused instead of overtaking it.
+        assertTrue(deferred.isWaiting)
+        assertEquals(ring, deferred.waitingFor)
+        assertThrows<IllegalStateException> { deferred.defer(FitbitAirClient.Operation.ReadBattery, 500, Reply()) { } }
+        scheduler.advancePastCooldown()
         assertEquals(1, started)
         assertFalse(deferred.isWaiting)
-        assertFalse(deferred.cancel("CANCELLED", "too late"))
+        assertTrue(reply.answers.isEmpty())
     }
 }
