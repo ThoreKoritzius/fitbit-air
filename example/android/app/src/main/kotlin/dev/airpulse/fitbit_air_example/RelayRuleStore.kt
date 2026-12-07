@@ -85,7 +85,10 @@ internal object RelayRuleStore {
                             if (caller.isNull("lookupKey")) null else caller.getString("lookupKey"),
                             (0 until keys.length()).map(keys::getString).toCollection(LinkedHashSet()))
                     }
-                } ?: emptyList()),
+                } ?: emptyList(),
+                // Saved before calls could get through quiet hours: none do.
+                calls?.optBoolean("urgentCallers", false) ?: false,
+                calls?.optBoolean("repeatCallers", false) ?: false),
             if (keywords == null) emptyList() else (0 until keywords.length()).map { i ->
                 val rule = keywords.getJSONObject(i)
                 val words = rule.getJSONArray("words")
@@ -112,6 +115,7 @@ internal object RelayRuleStore {
                 .put("onlyWhileAsleep", s.onlyWhileAsleep))
         json.put("calls", JSONObject().put("enabled", config.calls.enabled).put("preset", config.calls.preset.id)
             .put("ring", config.calls.ring).put("onlyCallers", config.calls.onlyCallers)
+            .put("urgentCallers", config.calls.urgentCallers).put("repeatCallers", config.calls.repeatCallers)
             .put("callers", JSONArray(config.calls.callers.map { caller ->
                 JSONObject().put("id", caller.id).put("label", caller.label)
                     .put("lookupKey", caller.lookupKey ?: JSONObject.NULL).put("numberKeys", JSONArray(caller.numberKeys.toList()))
@@ -156,6 +160,7 @@ internal object RelayRuleStore {
             "callAlertsSupported" to true, // Every version; kept for older readers.
             "callAlertsEnabled" to c.calls.enabled, "callPreset" to c.calls.preset.id, "callRing" to c.calls.ring,
             "callOnlyCallers" to c.calls.onlyCallers,
+            "callUrgentCallers" to c.calls.urgentCallers, "callRepeatCallers" to c.calls.repeatCallers,
             // For this phone's own screens; the diagnostic report keeps only the count.
             "callers" to c.calls.callers.map { caller ->
                 mapOf("id" to caller.id, "label" to caller.label, "numberCount" to caller.numberKeys.size,

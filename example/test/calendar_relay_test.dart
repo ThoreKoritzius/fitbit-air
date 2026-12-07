@@ -253,6 +253,15 @@ void main() {
             case 'setOnlyCallers':
               rules['callOnlyCallers'] = (call.arguments as Map)['enabled'];
               return null;
+            case 'setUrgentCalls':
+              final args = call.arguments as Map;
+              if (args.containsKey('callers')) {
+                rules['callUrgentCallers'] = args['callers'];
+              }
+              if (args.containsKey('repeat')) {
+                rules['callRepeatCallers'] = args['repeat'];
+              }
+              return null;
             case 'saveCallPreset':
               final args = call.arguments as Map;
               rules['callPreset'] = args['preset'];
@@ -336,6 +345,21 @@ void main() {
 
   Future<void> mount(WidgetTester tester) async {
     await tester.pumpWidget(DemoApp(controller: controller));
+    await tester.pumpAndSettle();
+  }
+
+  /// Scrolls the Incoming calls page until [key] is built.
+  Future<void> revealOnCallsPage(WidgetTester tester, String key) async {
+    await tester.scrollUntilVisible(
+      find.byKey(ValueKey(key)),
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byKey(const ValueKey('calls-scroll')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
     await tester.pumpAndSettle();
   }
 
@@ -1490,6 +1514,59 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('chosen people and repeat callers can ring through quiet hours', (
+    tester,
+  ) async {
+    access = true;
+    rules.addAll({'callAlertsSupported': true, 'callAlertsEnabled': true});
+    await mount(tester);
+    await tap(tester, 'nav-rules');
+    await tap(tester, 'call-vibration');
+    // Everyone rings and nobody gets through quiet hours: no people list yet.
+    expect(find.byKey(const ValueKey('add-caller')), findsNothing);
+    // Nobody chosen yet: letting your people through goes straight to the contacts.
+    nextPick = {'id': 'a', 'label': 'Mum', 'numberCount': 1, 'hint': '678'};
+    await tap(tester, 'quiet-callers');
+    expect(rules['callUrgentCallers'], isTrue);
+    expect(rules['callOnlyCallers'], isNot(isTrue));
+    expect(calls, contains('pickCaller'));
+    await revealOnCallsPage(tester, 'caller-a');
+    expect(find.byKey(const ValueKey('caller-a')), findsOneWidget);
+    await tap(tester, 'quiet-repeat');
+    expect(rules['callRepeatCallers'], isTrue);
+    expect(rules['callUrgentCallers'], isTrue);
+    // The report says which calls get through, never who.
+    final report = controller.exportJson();
+    expect(report, contains('"quietHoursCallers": true'));
+    expect(report, contains('"quietHoursRepeatCallers": true'));
+    expect(report, isNot(contains('Mum')));
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    // Quiet hours point to where calls are let through.
+    await tap(tester, 'quiet-hours');
+    expect(find.byKey(const ValueKey('quiet-calls-note')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('calls turned off let nothing through quiet hours', (
+    tester,
+  ) async {
+    access = true;
+    rules.addAll({'callAlertsSupported': true, 'callUrgentCallers': true});
+    await mount(tester);
+    await tap(tester, 'nav-rules');
+    await tap(tester, 'call-vibration');
+    final repeat = tester.widget<SwitchListTile>(
+      find.byKey(const ValueKey('quiet-repeat')),
+    );
+    expect(repeat.onChanged, isNull);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tap(tester, 'quiet-hours');
+    expect(find.byKey(const ValueKey('quiet-calls-note')), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('backing out of the contacts adds nobody', (tester) async {
     access = true;
     rules.addAll({
@@ -1501,6 +1578,7 @@ void main() {
     await tap(tester, 'nav-rules');
     expect(find.text('Nobody chosen yet'), findsOneWidget);
     await tap(tester, 'call-vibration');
+    await revealOnCallsPage(tester, 'callers-empty');
     expect(find.byKey(const ValueKey('callers-empty')), findsOneWidget);
     await tap(tester, 'add-caller');
     expect(calls, contains('pickCaller'));

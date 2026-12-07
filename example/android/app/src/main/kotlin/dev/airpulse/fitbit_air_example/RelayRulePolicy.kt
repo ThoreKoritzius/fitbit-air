@@ -88,6 +88,10 @@ internal data class RelayCallRule(
     val onlyCallers: Boolean = false,
     /** People picked from the contacts, in the order they were added. */
     val callers: List<SavedCaller> = emptyList(),
+    /** During quiet hours and pauses, [callers] still ring. */
+    val urgentCallers: Boolean = false,
+    /** During quiet hours and pauses, someone calling again within 15 minutes rings ([RelayRepeatCallers]). */
+    val repeatCallers: Boolean = false,
 ) {
     init {
         require(preset != RelayPreset.MUTE)
@@ -101,6 +105,13 @@ internal data class RelayCallRule(
 
     /** Whether a call from [caller] may ring; null or an empty caller is someone unknown. */
     fun accepts(caller: RelayCaller?): Boolean = !onlyCallers || RelayCallerMatch.find(callers, caller) != null
+
+    /** Whether some calls still ring during quiet hours and pauses. */
+    val breaksSilence: Boolean get() = enabled && (urgentCallers || repeatCallers)
+
+    /** Whether a call from [caller] rings during quiet hours or a pause; [repeat]: they called just before. */
+    fun throughSilence(caller: RelayCaller?, repeat: Boolean): Boolean = enabled &&
+        ((urgentCallers && RelayCallerMatch.find(callers, caller) != null) || (repeatCallers && repeat))
 }
 
 internal data class RelayRuleConfig(

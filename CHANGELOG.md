@@ -2,6 +2,12 @@
 
 ### Air Relay
 
+- **Calls that get through quiet hours.** Rules → Incoming calls has a new
+  *During quiet hours* section: *Your people still ring* lets the people you
+  picked ring during quiet hours and pauses, and *Repeat callers* lets anyone
+  who calls again within 15 minutes ring, as Android's Do Not Disturb does.
+  Both are off by default. Recent callers are remembered in memory for 15
+  minutes only, and the diagnostic report says which option is on, never who.
 - **Only people you choose can ring.** Rules → Incoming calls is now its own
   page. Under *Who can ring*, pick *Only people you choose* and add people with
   Android's contact picker (no Contacts permission). Phone calls match by

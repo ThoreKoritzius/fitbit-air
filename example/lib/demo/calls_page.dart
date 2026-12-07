@@ -56,6 +56,17 @@ Future<void> setCallsEnabled(DemoController state, bool enabled) async {
   }
 }
 
+/// "Mum", "Mum and Alex", "Mum and 2 more", or a nudge to add someone.
+String _peopleSummary(RelaySettings settings) {
+  final names = [for (final caller in settings.callers) caller.label];
+  return switch (names.length) {
+    0 => 'Add the people below',
+    1 => names.single,
+    2 => '${names[0]} and ${names[1]}',
+    _ => '${names[0]} and ${names.length - 1} more',
+  };
+}
+
 /// "2 numbers · ends in 678": enough to tell two people of the same name apart.
 String _callerDetails(PickedCaller caller) => [
   switch (caller.numberCount) {
@@ -125,6 +136,21 @@ class CallsPage extends StatelessWidget {
     }
   }
 
+  Future<void> _setUrgentCallers(BuildContext context, bool enabled) async {
+    final saved = await attemptSave(
+      context,
+      () => controller.setUrgentCalls(callers: enabled),
+      failure: controller.setupError,
+    );
+    // Nobody to let through yet: go straight to picking someone.
+    if (saved &&
+        enabled &&
+        controller.settings.callers.isEmpty &&
+        context.mounted) {
+      await _add(context);
+    }
+  }
+
   Future<void> _setOnly(BuildContext context, bool only) async {
     final saved = await attemptSave(
       context,
@@ -189,11 +215,6 @@ class CallsPage extends StatelessWidget {
             ),
             SettingsSection(
               title: 'Who can ring',
-              footer: settings.callOnlyCallers
-                  ? 'Phone calls match the number. Calls in apps such as '
-                        'WhatsApp match the contact’s name, so keep it the same '
-                        'there. Names and numbers stay on this phone.'
-                  : null,
               children: [
                 RadioGroup<bool>(
                   groupValue: settings.callOnlyCallers,
@@ -212,7 +233,7 @@ class CallsPage extends StatelessWidget {
                         key: const ValueKey('callers-only'),
                         value: true,
                         enabled: on && !busy,
-                        title: const Text('Only people you choose'),
+                        title: const Text('Only your people'),
                         subtitle: const Text(
                           'Everyone else’s calls stay quiet',
                         ),
@@ -220,13 +241,58 @@ class CallsPage extends StatelessWidget {
                     ],
                   ),
                 ),
-                if (settings.callOnlyCallers) ...[
+              ],
+            ),
+            SettingsSection(
+              title: 'During quiet hours',
+              footer:
+                  'Also while paused. Other calls stay quiet until quiet '
+                  'hours or the pause end.',
+              children: [
+                SwitchListTile(
+                  key: const ValueKey('quiet-callers'),
+                  secondary: const Icon(Icons.star_outline),
+                  title: const Text('Your people still ring'),
+                  subtitle: RowSummary(_peopleSummary(settings)),
+                  value: settings.callUrgentCallers,
+                  onChanged: on && !busy
+                      ? (enabled) => _setUrgentCallers(context, enabled)
+                      : null,
+                ),
+                SwitchListTile(
+                  key: const ValueKey('quiet-repeat'),
+                  secondary: const Icon(Icons.phone_callback_outlined),
+                  title: const Text('Repeat callers'),
+                  subtitle: const Text(
+                    'Anyone who calls again within 15 minutes',
+                  ),
+                  value: settings.callRepeatCallers,
+                  onChanged: on && !busy
+                      ? (enabled) => attemptSave(
+                          context,
+                          () => controller.setUrgentCalls(repeat: enabled),
+                          failure: controller.setupError,
+                        )
+                      : null,
+                ),
+              ],
+            ),
+            if (settings.callOnlyCallers || settings.callUrgentCallers)
+              SettingsSection(
+                title: 'Your people',
+                footer:
+                    'Phone calls match the number. Calls in apps such as '
+                    'WhatsApp match the contact’s name, so keep it the same '
+                    'there. Names and numbers stay on this phone.',
+                children: [
                   if (settings.callers.isEmpty)
                     Padding(
                       key: const ValueKey('callers-empty'),
                       padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
                       child: Text(
-                        'Nobody chosen yet, so no calls buzz.',
+                        settings.callOnlyCallers
+                            ? 'Nobody chosen yet, so no calls buzz.'
+                            : 'Nobody chosen yet.',
                         style: muted,
                       ),
                     ),
@@ -248,14 +314,11 @@ class CallsPage extends StatelessWidget {
                     enabled: on && !busy,
                     leading: const Icon(Icons.person_add_alt_outlined),
                     title: const Text('Add from contacts'),
-                    subtitle: const Text(
-                      'Add a contact again to include another number',
-                    ),
+                    subtitle: const Text('Pick someone again to add a number'),
                     onTap: () => _add(context),
                   ),
                 ],
-              ],
-            ),
+              ),
           ],
         ),
       );
