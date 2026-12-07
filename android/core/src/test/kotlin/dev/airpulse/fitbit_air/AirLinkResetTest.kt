@@ -29,11 +29,13 @@ class AirLinkResetTest {
         assertFalse(AirLinkReset.silentAfterFallback(fellBackForSilence = false, packetsFromAir = 0))
     }
 
-    @Test fun operationsWaitOnlyWhileTheLinkIsReleased() {
-        assertEquals(0L, AirLinkReset.startDelay(nowMillis = 10_000, releasedUntilMillis = 0))
-        assertEquals(1_500L, AirLinkReset.startDelay(nowMillis = 10_000, releasedUntilMillis = 11_500))
-        assertEquals(0L, AirLinkReset.startDelay(nowMillis = 12_000, releasedUntilMillis = 11_500))
-        // A clock jump never makes one wait longer than a release.
-        assertEquals(AirLinkReset.RELEASE_MS, AirLinkReset.startDelay(0, 1_000_000))
+    @Test fun aWatchdogTickJustAfterCleanupWaitsInsteadOfReconnecting() {
+        // Cleanup released the link at t=10 000; the 60 s watchdog happens to tick 100 ms later.
+        val step = AirLinkReset.warmLinkStep(wanted = true, operationRunning = false,
+            releaseRemainingMillis = AirLinkReset.RELEASE_MS - 100)
+        assertEquals(AirLinkReset.WarmStep.WAIT, step)
+        assertEquals(AirLinkReset.WarmStep.CONNECT, AirLinkReset.warmLinkStep(true, false, 0))
+        assertEquals(AirLinkReset.WarmStep.SKIP, AirLinkReset.warmLinkStep(true, true, 0))
+        assertEquals(AirLinkReset.WarmStep.SKIP, AirLinkReset.warmLinkStep(false, false, 1_000))
     }
 }

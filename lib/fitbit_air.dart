@@ -670,7 +670,8 @@ enum AirFailureKind {
     'CHANNEL_TIMEOUT' ||
     'HEART_RATE_TIMEOUT' ||
     'SCAN_FAILED' ||
-    'RSSI' => temporary,
+    'RSSI' ||
+    'LINK_RESET' => temporary,
     'AIR_NOT_FOUND' ||
     'BLUETOOTH_OFF' ||
     'BLUETOOTH_PERMISSION' ||

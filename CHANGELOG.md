@@ -30,6 +30,13 @@
   and the fresh connection hears nothing in the same 2 s window, the command
   gives up at once instead of waiting out two more 6 s handshake attempts, so
   a failure takes about 4.5 s instead of 14 s.
+  The release covers the whole app process: every `FitbitAirClient` (one per
+  Flutter engine), its warm link (watchdog and `keepLinkWarm` included) and
+  the finder wait until it ends, and an operation started meanwhile waits too;
+  cancelling or closing fails it with `CANCELLED`, so a ring stopped while it
+  waited never rings. The opt-in channel-activity and device-event streams end
+  with the new `LINK_RESET` error (temporary; listen again) when a release
+  begins.
 
 - **Kotlin API for Android apps without Flutter** (`android/core`, see its
   README): `FitbitAir` with the same operations, typed results and error codes

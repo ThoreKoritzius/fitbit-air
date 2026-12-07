@@ -39,7 +39,17 @@ internal object AirLinkReset {
     fun silentAfterFallback(fellBackForSilence: Boolean, packetsFromAir: Int): Boolean =
         fellBackForSilence && packetsFromAir == 0
 
-    /** How long a new operation waits so it does not grab the link back mid-release. */
-    fun startDelay(nowMillis: Long, releasedUntilMillis: Long): Long =
-        (releasedUntilMillis - nowMillis).coerceIn(0, RELEASE_MS)
+    /** What a warm-link opener (cleanup, the watchdog, keepLinkWarm) may do now. */
+    enum class WarmStep { CONNECT, WAIT, SKIP }
+
+    /**
+     * The one decision every warm-link opener goes through, so none of them
+     * reconnects while the link is released: [releaseRemainingMillis] from
+     * [AirLinkRelease.remaining].
+     */
+    fun warmLinkStep(wanted: Boolean, operationRunning: Boolean, releaseRemainingMillis: Long): WarmStep = when {
+        !wanted || operationRunning -> WarmStep.SKIP
+        releaseRemainingMillis > 0 -> WarmStep.WAIT
+        else -> WarmStep.CONNECT
+    }
 }

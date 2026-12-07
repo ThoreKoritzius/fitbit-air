@@ -40,7 +40,32 @@ internal class AirChannelMonitor(
         }
     }
 
+    private var watched: String? = null
+    private var delayedStart: Runnable? = null
+    private val releaseListener = AirLinkRelease.Listener { address, _ ->
+        handler.post {
+            if (address == watched) {
+                error("LINK_RESET", "The Air's Bluetooth link is being reset. Listen again in a few seconds.")
+            }
+        }
+    }
+
     fun start(device: BluetoothDevice) {
+        watched = device.address
+        AirLinkRelease.addListener(releaseListener)
+        // A connection opened mid-release would hold the stale link ([AirLinkRelease]).
+        val wait = AirLinkRelease.remaining(device.address, SystemClock.elapsedRealtime())
+        if (wait > 0) {
+            delayedStart = Runnable {
+                delayedStart = null
+                if (!closed) connect(device)
+            }.also { handler.postDelayed(it, wait) }
+        } else {
+            connect(device)
+        }
+    }
+
+    private fun connect(device: BluetoothDevice) {
         handler.postDelayed(deadline, 15_000)
         gatt = device.connectGatt(context, false, object : BluetoothGattCallback() {
             override fun onConnectionStateChange(g: BluetoothGatt, status: Int, state: Int) {
@@ -134,6 +159,9 @@ internal class AirChannelMonitor(
     fun close() {
         if (closed) return
         closed = true
+        delayedStart?.let(handler::removeCallbacks)
+        delayedStart = null
+        AirLinkRelease.removeListener(releaseListener)
         handler.removeCallbacks(deadline)
         handler.removeCallbacks(tick)
         val connection = gatt
