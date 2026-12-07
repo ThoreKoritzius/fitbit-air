@@ -54,4 +54,7 @@ internal class RelayCoalescer(private val cooldownMillis: Long = 15_000) {
 
     /** Drops a waiting follow-up (relay stopping) and returns its alerts. */
     fun cancelFollowUp(): List<String> = waiting.toList().also { waiting.clear() }
+
+    /** The alerts waiting for the follow-up, without taking them. */
+    val followUp: List<String> get() = waiting.toList()
 }

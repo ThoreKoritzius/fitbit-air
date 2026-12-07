@@ -28,6 +28,16 @@ class RelayRuleStoreTest {
         assertEquals(RelayCallRule(), RelayRuleStore.decode(encoded).calls)
     }
 
+    @Test fun `calls through quiet hours round trip and older settings let none through`() {
+        val expected = RelayRuleConfig(calls = RelayCallRule(true, urgentCallers = true, repeatCallers = true))
+        val encoded = RelayRuleStore.encode(expected)
+        assertEquals(expected, RelayRuleStore.decode(encoded))
+        encoded.getJSONObject("calls").apply { remove("urgentCallers"); remove("repeatCallers") }
+        val older = RelayRuleStore.decode(encoded).calls
+        assertFalse(older.urgentCallers)
+        assertFalse(older.repeatCallers)
+    }
+
     @Test fun `picked callers round trip and older settings let everyone ring`() {
         val expected = RelayRuleConfig(calls = RelayCallRule(true, onlyCallers = true, callers = listOf(
             SavedCaller("a", "Mum", "0r1-ABC", linkedSetOf("612345678", "098765432")),

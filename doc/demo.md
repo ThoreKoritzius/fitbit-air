@@ -204,7 +204,7 @@ and once the call state reports the call ringing, the notification coming and
 going no longer stops the Air. Calls from
 other apps still come from their notifications.
 
-Under **Who can ring** on the Incoming calls page, *Only people you choose*
+Under **Who can ring** on the Incoming calls page, *Only your people*
 limits ringing to contacts picked with Android's contact picker (no Contacts
 permission: Android grants access to the one picked number). The caller comes
 from the ringing call's notification: the contact link or `tel:` number phone
@@ -222,9 +222,29 @@ notification to name the caller and starts then; a call whose notification
 never names a chosen caller stays quiet. The diagnostic report shows `waiting_for_caller`, `caller_unknown` or
 `caller_not_chosen` as the call's outcome, never the caller.
 
+Under **During quiet hours**, two options let calls ring through quiet hours
+and pauses, as Android's Do Not Disturb exceptions do. Both are off by default
+and do nothing while Incoming calls is off. *Your people still ring* lets the
+same picked contacts through (the people list shows whenever either section
+uses it). *Repeat callers* lets anyone through who calls again within 15
+minutes of a call that started earlier: each call counts from its first post
+until its notification goes away or the call state stops ringing, so re-posts
+never count as a second call. Callers are told apart by number tail or contact
+lookup key, and for app calls by the name the app shows; a phone call titled
+only "Unknown" or "Private number" never counts. Recent callers stay in memory
+for 15 minutes and only while the option is on. During quiet hours, who calls
+decides, so a call is re-checked on every post until it names someone who gets
+through, and the call state's ring waits for the caller as with *Only your
+people*. A call that gets through rings like any other call; quiet hours do not
+drop it from the burst queue. Outcomes are `through_quiet_hours` or
+`through_paused`; the report keeps only `quietHoursCallers` and
+`quietHoursRepeatCallers`. Stable keys: `quiet-callers`, `quiet-repeat`,
+`quiet-calls-note`.
+
 A ringing call takes priority over messages in the same queued burst. If a
 call stops ringing before dispatch, its vibration is skipped. Pause and quiet
-hours apply; "Only when the screen is off" does not, because a ringing call
+hours apply, except to calls let through under *During quiet hours*; "Only when
+the screen is off" does not, because a ringing call
 turns the screen on. Without phone access, Air Relay uses
 its existing notification access only; it never requests the call log or
 caller number.

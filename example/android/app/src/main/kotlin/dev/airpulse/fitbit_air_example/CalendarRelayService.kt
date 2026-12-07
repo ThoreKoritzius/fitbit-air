@@ -34,8 +34,12 @@ class CalendarRelayService : Service() {
     private var filter: CalendarAlertFilter? = null
     private val groupAlerts = RelayGroupAlerts()
     private val ringingCalls = RelayRingingCalls()
-    /** Calls that ring but not for a chosen caller, until they end: recorded once, re-checked per post. */
-    private val callersHeldBack = mutableSetOf<String>()
+    /**
+     * Calls kept quiet only for now, until they end: not for a chosen caller, or during quiet
+     * hours while some callers get through. Recorded once; every post is checked again.
+     */
+    private val heldBack = mutableSetOf<String>()
+    private val repeatCallers = RelayRepeatCallers()
     /** The call the Air is ringing for, while its ring runs. */
     private var activeRing: RelayRingingCalls.Ring? = null
     /** When call rings start and end; holds the removal and call-state timers. */
@@ -45,7 +49,12 @@ class CalendarRelayService : Service() {
             override fun ringNotification(packageName: String, key: String, postedAt: Long, caller: RelayCaller?) =
                 onIncomingCall(packageName, key, postedAt, caller = caller)
             override fun ringPhoneCall(caller: RelayCaller?) = onPhoneCallRinging(caller)
-            override fun needsCaller() = RelayRuleStore.read(this@CalendarRelayService).calls.needsCaller
+            override fun needsCaller(): Boolean {
+                val config = RelayRuleStore.read(this@CalendarRelayService)
+                // During quiet hours, who calls decides whether the call gets through.
+                return config.calls.needsCaller ||
+                    (config.calls.breaksSilence && config.silence.reason(System.currentTimeMillis()) != null)
+            }
             override fun end(key: String, reason: String) = onCallEnded(key, reason)
             override fun outcome(key: String, outcome: String) {
                 // The call state's ring waits for its caller before it reaches onPhoneCallRinging:
@@ -57,7 +66,10 @@ class CalendarRelayService : Service() {
         },
     )
     /** Phone (SIM) calls from Android's call state, once the Phone permission is allowed. */
-    private val phoneCalls = RelayPhoneCalls(this) { state -> calls.callState(state) }
+    private val phoneCalls = RelayPhoneCalls(this) { state ->
+        if (state != PhoneCallState.RINGING) repeatCallers.ended(RelayPhoneCalls.KEY)
+        calls.callState(state)
+    }
     private var wakeLock: PowerManager.WakeLock? = null
     private var pending = 0
     private var ready = false
@@ -430,10 +442,14 @@ class CalendarRelayService : Service() {
     internal fun onIncomingCall(packageName: String, key: String, postedAt: Long, phoneCall: Boolean = false,
                                 caller: RelayCaller? = null) {
         if (!ready || stopping) { RelayCallSignals.outcome(key, "relay_not_ready"); return }
+        val config = RelayRuleStore.read(this)
+        // Every post, even of a call that rings already, so later posts can name the caller.
+        // In memory only, and only while "repeat callers" is on.
+        val repeat = config.calls.enabled && config.calls.repeatCallers &&
+            repeatCallers.called(key, packageName, phoneCall || showsPhoneCalls(packageName), caller, System.currentTimeMillis())
         val ring = ringingCalls.onIncoming(key, caller) ?: run { RelayCallSignals.outcome(key, "still_ringing"); return }
         val now = System.currentTimeMillis()
         if (postedAt > now || now - postedAt >= 30_000) { RelayCallSignals.outcome(key, "stale"); return }
-        val config = RelayRuleStore.read(this)
         val match = config.calls.match() ?: run { RelayCallSignals.outcome(key, "calls_off"); return }
         if (!RelayCallPolicy.accepts(packageName, selectedPackages, phoneCall || isPhoneApp(packageName))) {
             android.util.Log.i("AirRelay", "call from $packageName ignored: app not selected")
@@ -447,26 +463,37 @@ class CalendarRelayService : Service() {
             ringingCalls.onEnded(key)
             // Only the outcome: who called is never logged or kept.
             RelayCallSignals.outcome(key, if (caller?.known == true) "caller_not_chosen" else "caller_unknown")
-            if (callersHeldBack.size >= 16) callersHeldBack.clear()
-            if (callersHeldBack.add(key)) record(nextId(), packageName, postedAt, "filtered")
+            if (heldBack.size >= 16) heldBack.clear()
+            if (heldBack.add(key)) record(nextId(), packageName, postedAt, "filtered")
             return
         }
         // "Only when the screen is off" does not apply: a ringing call turns the screen on
-        // and covers the lock screen, so the phone always looks in use. Quiet hours and pause do.
+        // and covers the lock screen, so the phone always looks in use. Quiet hours and pause do,
+        // unless the caller is chosen to get through or calls again.
         val silence = config.silence.reason(now)
-        if (silence != null) {
+        if (silence != null && !config.calls.throughSilence(caller, repeat)) {
             RelayCallSignals.outcome(key, silence)
-            record(nextId(), packageName, postedAt, silence, match = match)
+            if (config.calls.breaksSilence) {
+                // Not ringing yet: a later post may name a caller who gets through.
+                ringingCalls.onEnded(key)
+                if (heldBack.size >= 16) heldBack.clear()
+                if (heldBack.add(key)) record(nextId(), packageName, postedAt, silence, match = match)
+            } else {
+                record(nextId(), packageName, postedAt, silence, match = match)
+            }
             return
         }
-        RelayCallSignals.outcome(key, "sent_to_air")
+        ring.throughSilence = silence != null
+        // Only the outcome: who called, and why they got through, is never logged or kept.
+        RelayCallSignals.outcome(key, if (silence != null) "through_$silence" else "sent_to_air")
         submit(packageName, postedAt, match, ringingCall = ring)
     }
 
     internal fun onCallEnded(key: String, reason: String) {
         calls.ended(key)
         ringingCalls.onEnded(key)
-        callersHeldBack.remove(key)
+        heldBack.remove(key)
+        repeatCallers.ended(key)
         // Answered, declined or missed: stop ringing on the wrist right away.
         if (activeRing?.key == key) {
             android.util.Log.i("AirRelay", "ring stopped: call $reason")
@@ -484,7 +511,8 @@ class CalendarRelayService : Service() {
         reminders.remove(key)
         filter?.onRemoved(key)
         groupAlerts.removed(key)
-        callersHeldBack.remove(key)
+        heldBack.remove(key)
+        repeatCallers.ended(key)
         // A ringing call's re-post may have lost its call category; removing it still ends the call.
         calls.removed(key)
     }
@@ -522,7 +550,15 @@ class CalendarRelayService : Service() {
         }
     }
 
-    private fun cancelWaiting(reason: String) {
+    /** Whether the alert [id] is a call that rings through quiet hours or a pause. */
+    private fun throughSilence(id: String) = choices[id]?.ringingCall?.throughSilence == true
+
+    /**
+     * Drops the alerts waiting for the follow-up. While a call that gets through quiet hours
+     * waits among them, they stay: the follow-up sends that call and drops the rest.
+     */
+    private fun cancelWaiting(reason: String, keepCallsThroughSilence: Boolean = true) {
+        if (keepCallsThroughSilence && coalescer.followUp.any(::throughSilence)) return
         handler.removeCallbacks(followUp)
         coalescer.cancelFollowUp().forEach { id ->
             choices.remove(id)
@@ -538,7 +574,7 @@ class CalendarRelayService : Service() {
         val config = RelayRuleStore.read(this)
         val settings = config.silence
         val silence = settings.reason(now)
-        if (silence != null) { cancelWaiting(silence); return }
+        if (silence != null && coalescer.followUp.none(::throughSilence)) { cancelWaiting(silence); return }
         val awake = phoneAwake(settings)
         val members = coalescer.takeFollowUp().mapNotNull { id ->
             val source = inFlight.remove(id)
@@ -548,6 +584,7 @@ class CalendarRelayService : Service() {
         val fresh = members.filter { (id, source, choice) ->
             val stage = when {
                 now < source.second || now - source.second >= 30_000 -> "expired"
+                silence != null && choice.ringingCall?.throughSilence != true -> silence
                 // A ringing call turns the screen on itself; the screen-off rule is for notifications.
                 awake && source.first != null && choice.ringingCall == null -> "phone_awake"
                 choice.reminder != null && (!reminders.current(choice.reminder) || choice.reminder.match(config) != choice.match) -> "cancelled"
@@ -620,7 +657,7 @@ class CalendarRelayService : Service() {
         }
         val config = RelayRuleStore.read(this)
         val settings = config.silence
-        val silence = settings.reason(System.currentTimeMillis())
+        val silence = settings.reason(System.currentTimeMillis()).takeUnless { ringingCall?.throughSilence == true }
             ?: "phone_awake".takeIf { sbnPackage != null && ringingCall == null && phoneAwake(settings) }
         val skip = silence ?: ringingCall?.let { callSkipReason(config, sbnPackage, it) }
         if (skip != null || System.currentTimeMillis() >= expiresAt) {
@@ -687,7 +724,7 @@ class CalendarRelayService : Service() {
         saveOutcome(reason)
         channel?.invokeMethod("close", null)
         handler.removeCallbacks(silenceTick)
-        cancelWaiting("cancelled")
+        cancelWaiting("cancelled", keepCallsThroughSilence = false)
         if (pending == 0) stopSelf()
     }
 
@@ -697,6 +734,7 @@ class CalendarRelayService : Service() {
         stopping = true
         phoneCalls.stop()
         calls.clear()
+        repeatCallers.clear()
         val endedAt = System.currentTimeMillis()
         inFlight.forEach { (id, source) ->
             RelayHistory.add(this, RelayActivity(id, source.first, "interrupted", endedAt,

@@ -842,6 +842,11 @@ class DemoController extends ChangeNotifier {
   Future<void> removeCaller(String id) =>
       _relayCall('removeCaller', {'id': id});
 
+  /// Which calls still ring during quiet hours and pauses: picked [callers],
+  /// and anyone calling again within 15 minutes ([repeat]). Null keeps one as is.
+  Future<void> setUrgentCalls({bool? callers, bool? repeat}) =>
+      _relayCall('setUrgentCalls', {'callers': ?callers, 'repeat': ?repeat});
+
   /// Only picked callers ring when [enabled].
   Future<void> setOnlyCallers(bool enabled) =>
       _relayCall('setOnlyCallers', {'enabled': enabled});
@@ -1279,6 +1284,9 @@ class DemoController extends ChangeNotifier {
       // Only the count: names and numbers of callers stay on the phone.
       'onlyCallers': settings.callOnlyCallers,
       'callerCount': settings.callers.length,
+      // Which calls get through quiet hours; never who.
+      'quietHoursCallers': settings.callUrgentCallers,
+      'quietHoursRepeatCallers': settings.callRepeatCallers,
       'recentSignals': callSignals,
     },
     'settings': {

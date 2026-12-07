@@ -139,6 +139,8 @@ class RelaySettings {
     this.callRing = true,
     this.callOnlyCallers = false,
     this.callers = const [],
+    this.callUrgentCallers = false,
+    this.callRepeatCallers = false,
     this.toneEnabled = false,
     this.toneUrgent,
     this.toneNegative,
@@ -168,6 +170,12 @@ class RelaySettings {
   /// Only [callers] ring; everyone else's calls stay quiet.
   final bool callOnlyCallers;
   final List<PickedCaller> callers;
+
+  /// During quiet hours and pauses, [callers] still ring.
+  final bool callUrgentCallers;
+
+  /// During quiet hours and pauses, someone calling again within 15 minutes rings.
+  final bool callRepeatCallers;
 
   /// Message tone presets; null keeps the app or chat vibration.
   final bool toneEnabled;
@@ -222,6 +230,8 @@ class RelaySettings {
         for (final caller in map['callers'] as List? ?? const [])
           PickedCaller.fromMap(caller as Map),
       ],
+      callUrgentCallers: map['callUrgentCallers'] == true,
+      callRepeatCallers: map['callRepeatCallers'] == true,
       toneEnabled: map['toneEnabled'] == true,
       toneUrgent: optional(map['toneUrgent']),
       toneNegative: optional(map['toneNegative']),

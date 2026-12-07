@@ -209,6 +209,17 @@ class MainActivity : FlutterActivity() {
                             RelayRuleStore.update(this) { it.copy(calls = it.calls.copy(callers = it.calls.callers.filter { c -> c.id != id })) }
                             result.success(null)
                         }
+                        "setUrgentCalls" -> {
+                            val people = call.argument<Boolean>("callers")
+                            val repeat = call.argument<Boolean>("repeat")
+                            RelayRuleStore.update(this) {
+                                it.copy(calls = it.calls.copy(
+                                    urgentCallers = people ?: it.calls.urgentCallers,
+                                    repeatCallers = repeat ?: it.calls.repeatCallers,
+                                ))
+                            }
+                            result.success(null)
+                        }
                         "setOnlyCallers" -> {
                             val enabled = requireNotNull(call.argument<Boolean>("enabled"))
                             RelayRuleStore.update(this) { it.copy(calls = it.calls.copy(onlyCallers = enabled)) }

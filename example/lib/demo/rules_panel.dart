@@ -139,7 +139,8 @@ class RulesPanel extends StatelessWidget {
             children: const [
               _Step(
                 1,
-                'Apps that are off, muted chats, quiet hours and pauses never buzz.',
+                'Apps that are off, muted chats, quiet hours and pauses never '
+                'buzz. Only calls you let through still ring.',
               ),
               _Step(2, 'A matching keyword picks the vibration.'),
               _Step(3, 'Otherwise message tone, if it’s on.'),
@@ -257,6 +258,16 @@ Future<void> editQuietHours(
               const Text(
                 'Uses your phone’s local time. Overnight schedules are supported. Missed notifications are not replayed.',
               ),
+              if (controller.settings.callAlertsEnabled &&
+                  (controller.settings.callUrgentCallers ||
+                      controller.settings.callRepeatCallers))
+                const Padding(
+                  key: ValueKey('quiet-calls-note'),
+                  padding: EdgeInsets.only(top: 8),
+                  child: Text(
+                    'Some calls still ring. Change this under Incoming calls.',
+                  ),
+                ),
               if (error != null) Text(error!),
             ],
           ),
