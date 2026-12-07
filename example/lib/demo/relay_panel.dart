@@ -17,21 +17,15 @@ class RelayPanel extends StatelessWidget {
     super.key,
     required this.controller,
     required this.perform,
-    required this.testVibration,
     required this.exportReport,
-    this.testFeedback,
     this.openRules,
     this.scrollController,
   });
   final DemoController controller;
   final void Function(Future<void> Function()) perform;
-  final VoidCallback testVibration;
   final VoidCallback exportReport;
   final VoidCallback? openRules;
   final ScrollController? scrollController;
-
-  /// Inline Test state: null (idle), 'sending' or 'sent'.
-  final String? testFeedback;
 
   Future<void> _setup(
     BuildContext context,
@@ -47,36 +41,51 @@ class RelayPanel extends StatelessWidget {
     }
   }
 
-  /// Same size whatever it shows, so progress never moves the layout.
-  Widget _testButton(BuildContext context, DemoController state) {
-    final sending = testFeedback == 'sending';
-    final sent = testFeedback == 'sent';
-    final enabled =
-        testFeedback == null &&
-        state.bluetoothPermission &&
-        state.bluetoothEnabled == true &&
-        state.paired != false &&
-        !state.busy &&
-        !state.previewing &&
-        !state.changingRelay &&
-        !state.batteryReading &&
-        state.relayTransition == null &&
-        !state.relayStopping &&
-        (!state.relayRunning || state.settings.silenceReason == null) &&
-        (!state.relayRunning || state.relayReady);
+  /// Quiet hours on or off with the saved times; a long press edits them.
+  Widget _quietAction(BuildContext context, DemoController state) {
+    final settings = state.settings;
+    final on = settings.quietEnabled;
+    final times =
+        '${formatMinute(context, settings.startMinute)} – ${formatMinute(context, settings.endMinute)}';
     return Semantics(
-      label: 'Test vibration',
-      liveRegion: true,
+      toggled: on,
+      label: 'Quiet hours, $times',
+      excludeSemantics: true,
       child: _QuickAction(
-        key: const ValueKey('test-vibration'),
-        icon: sent ? Icons.check : Icons.vibration,
-        label: sending
-            ? 'Sending…'
-            : sent
-            ? 'Sent'
-            : 'Try it',
-        busy: sending,
-        onPressed: enabled ? testVibration : null,
+        key: const ValueKey('home-quiet-hours'),
+        icon: on ? Icons.bedtime : Icons.bedtime_outlined,
+        label: on ? 'Quiet on' : 'Quiet hours',
+        selected: on,
+        onPressed: state.changingRelay
+            ? null
+            : () {
+                unawaited(HapticFeedback.selectionClick());
+                perform(() async {
+                  await state.saveQuietHours(
+                    !on,
+                    settings.startMinute,
+                    settings.endMinute,
+                  );
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context)
+                      ..hideCurrentSnackBar()
+                      ..showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            on
+                                ? 'Quiet hours off'
+                                : 'Quiet hours on · $times every day',
+                          ),
+                          action: SnackBarAction(
+                            label: 'Change',
+                            onPressed: () => editQuietHours(context, state),
+                          ),
+                        ),
+                      );
+                  }
+                });
+              },
+        onLongPress: () => editQuietHours(context, state),
       ),
     );
   }
@@ -327,7 +336,7 @@ class RelayPanel extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              Expanded(child: _testButton(context, state)),
+              Expanded(child: _quietAction(context, state)),
             ],
           ),
         ],
@@ -437,25 +446,35 @@ class _QuickAction extends StatelessWidget {
     required this.icon,
     required this.label,
     this.onPressed,
+    this.onLongPress,
     this.enabled,
-    this.busy = false,
+    this.selected = false,
   });
   final IconData icon;
   final String label;
   final VoidCallback? onPressed;
+  final VoidCallback? onLongPress;
+
+  /// A switch that is on: tinted like the status card.
+  final bool selected;
 
   /// Overrides [onPressed] for display only, when a parent handles the tap.
   final bool? enabled;
-  final bool busy;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final active = enabled ?? onPressed != null;
-    final color = active || busy
+    final color = selected
+        ? colors.onPrimaryContainer
+        : active
         ? colors.onSurface
         : colors.onSurface.withValues(alpha: .38);
-    final iconColor = active || busy ? colors.primary : color;
+    final iconColor = selected
+        ? colors.onPrimaryContainer
+        : active
+        ? colors.primary
+        : color;
     final content = Padding(
       padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
       child: Column(
@@ -463,15 +482,7 @@ class _QuickAction extends StatelessWidget {
         children: [
           SizedBox.square(
             dimension: 22,
-            child: busy
-                ? Padding(
-                    padding: const EdgeInsets.all(2),
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: iconColor,
-                    ),
-                  )
-                : Icon(icon, size: 22, color: iconColor),
+            child: Icon(icon, size: 22, color: iconColor),
           ),
           const SizedBox(height: 6),
           Text(
@@ -486,7 +497,9 @@ class _QuickAction extends StatelessWidget {
       ),
     );
     // The same surface as the Stop button above: one group of controls.
-    final background = active || busy
+    final background = selected
+        ? colors.primaryContainer
+        : active
         ? colors.surfaceContainerHighest
         : colors.onSurface.withValues(alpha: .06);
     // Inside a PopupMenuButton the menu handles the tap.
@@ -501,7 +514,11 @@ class _QuickAction extends StatelessWidget {
       color: background,
       borderRadius: BorderRadius.circular(16),
       clipBehavior: Clip.antiAlias,
-      child: InkWell(onTap: onPressed, child: content),
+      child: InkWell(
+        onTap: onPressed,
+        onLongPress: onLongPress,
+        child: content,
+      ),
     );
   }
 }

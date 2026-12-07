@@ -381,7 +381,11 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> tap(WidgetTester tester, String key) async {
+  Future<void> tap(
+    WidgetTester tester,
+    String key, {
+    bool settle = true,
+  }) async {
     if (key == 'nav-lab') {
       await tester.tap(find.byKey(const ValueKey('nav-device')));
       await tester.pumpAndSettle();
@@ -418,7 +422,8 @@ void main() {
     await tester.ensureVisible(target);
     await tester.pumpAndSettle();
     await tester.tap(target);
-    await tester.pumpAndSettle();
+    // A spinner never settles: while a test buzz waits, just pump once.
+    settle ? await tester.pumpAndSettle() : await tester.pump();
   }
 
   /// Scrolls [finder] into view on the top page; long pages build lazily.
@@ -785,9 +790,12 @@ void main() {
       access = true;
       tapAcknowledgement = Completer<void>();
       await mount(tester);
-      await tester.tap(find.byKey(const ValueKey('test-vibration')));
-      await tester.pump();
+      // Try it lives on the Device tab; Start is on Home.
+      await tap(tester, 'nav-device');
+      await tap(tester, 'test-vibration', settle: false);
       expect(find.text('Sending…'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('nav-relay')));
+      await tester.pump();
       final toggle = find.byKey(const ValueKey('relay-toggle'));
       expect(tester.widget<FilledButton>(toggle).onPressed, isNotNull);
       await tester.tap(toggle);
@@ -1006,6 +1014,7 @@ void main() {
       access = true;
       running = true;
       await mount(tester);
+      await tap(tester, 'nav-device');
       await tap(tester, 'test-vibration');
       expect(calls, contains('previewPreset'));
       expect(calls, isNot(contains('vibrate')));
@@ -1019,6 +1028,7 @@ void main() {
   ) async {
     access = true;
     await mount(tester);
+    await tap(tester, 'nav-device');
     await tap(tester, 'test-vibration');
     expect(calls, contains('tap'));
     expect(calls, isNot(contains('vibrate')));
@@ -1122,7 +1132,11 @@ void main() {
         findsOneWidget,
       );
       expect(find.byKey(const ValueKey('relay-toggle')), findsOneWidget);
-      for (final key in ['pause-relay', 'home-find-my-air', 'test-vibration']) {
+      for (final key in [
+        'pause-relay',
+        'home-find-my-air',
+        'home-quiet-hours',
+      ]) {
         expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
       }
       // Battery and phone access both apply: the first shows, the other waits.
@@ -1167,6 +1181,26 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  testWidgets('Home toggles quiet hours with the saved times', (tester) async {
+    access = true;
+    running = true;
+    rules.addAll({'startMinute': 1380, 'endMinute': 360});
+    await mount(tester);
+    await tap(tester, 'home-quiet-hours');
+    expect(rules['quietEnabled'], isTrue);
+    expect(rules['startMinute'], 1380);
+    expect(rules['endMinute'], 360);
+    expect(find.textContaining('Quiet hours on'), findsOneWidget);
+    expect(find.text('Quiet on'), findsOneWidget);
+    await tap(tester, 'home-quiet-hours');
+    expect(rules['quietEnabled'], isFalse);
+    // A long press opens the times.
+    await tester.longPress(find.byKey(const ValueKey('home-quiet-hours')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('save-quiet-hours')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   test(
     'Find my Air rings strongly for 30 seconds and stops on request',

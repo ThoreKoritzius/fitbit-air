@@ -43,7 +43,7 @@ class DeviceOverview extends StatelessWidget {
     final battery = state.battery;
     return Container(
       key: const ValueKey('device-overview'),
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+      padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
         color: colors.surface,
         borderRadius: BorderRadius.circular(24),

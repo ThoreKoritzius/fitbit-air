@@ -4,8 +4,9 @@
 
 - **A cleaner Home.** One status card says whether notifications are on, why
   or until when, and shows the Air's connection and battery. The Start/Stop
-  button stays; *Pause*, *Find my Air* and *Try it* sit below it as three equal
-  actions. Suggestions and problems share one card, most important first.
+  button stays; *Pause*, *Find my Air* and *Quiet hours* sit below it as three
+  equal actions (tap turns quiet hours on or off with your saved times, a long
+  press changes them). *Try it* moved to the Device tab. Suggestions and problems share one card, most important first.
   *Recent activity* says what happened in plain words (Buzzed, Rang, Kept quiet
   · Quiet hours, Not confirmed) with the app's icon and today's tally; *See all
   activity* opens every event by day, with filters and the diagnostic report.
