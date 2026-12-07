@@ -8,6 +8,11 @@
   *Ring my Air* and *I found it* stay at the bottom; while ringing, a bar shows
   the time left. Help and signal diagnostics moved behind the *?* button. It
   fits on a normal phone without scrolling.
+- **A clearer vibration picker.** The options sit in one card with short,
+  accurate descriptions: *One pulse · Low* and *· High* say the Air stays on
+  that strength afterwards (it only pulses when its strength changes), and
+  *Two pulses* sets your own strength back. *Try it* and *Save* stay at the
+  bottom; *Repeat until dismissed* has its own section.
 - **Quiet hours has its own page.** Rules → Quiet hours (or a long press on
   Home's *Quiet hours*) shows whether it is quiet now and until when, a 24-hour
   bar of the quiet window with the current time, the schedule (on/off, start,

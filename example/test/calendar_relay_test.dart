@@ -1417,14 +1417,17 @@ void main() {
       await tap(tester, 'default-vibration');
       await tap(tester, 'preset-low');
       expect(
-        find.textContaining('It keeps that strength afterward'),
+        find.textContaining('change your Air’s strength for every alert'),
         findsOneWidget,
       );
       await tap(tester, 'preview-rule');
       expect(calls, contains('previewPreset'));
       expect(calls, isNot(contains('saveDefaultPreset')));
       expect(controller.settings.defaultPreset, VibrationPreset.single);
-      expect(find.text('Command verified. Did you feel it?'), findsOneWidget);
+      expect(
+        find.text('Your Air confirmed it. Did you feel it?'),
+        findsOneWidget,
+      );
       await tester.pumpWidget(const SizedBox());
     },
   );
