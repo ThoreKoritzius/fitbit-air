@@ -40,6 +40,9 @@ void main() {
   late Map<String, Object?> conversations;
   late Map<String, Object?> rules;
 
+  /// What the contact picker returns next; null stands for backing out.
+  Map<String, Object?>? nextPick;
+
   setUp(() {
     bluetoothOn = true;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -78,6 +81,7 @@ void main() {
       'endMinute': 420,
     };
     lastSelection = null;
+    nextPick = null;
     lastTapArguments = null;
     conversations = {
       'captureRemainingMillis': 0,
@@ -227,6 +231,24 @@ void main() {
               return null;
             case 'setCallAlertsEnabled':
               rules['callAlertsEnabled'] = (call.arguments as Map)['enabled'];
+              return null;
+            case 'pickCaller':
+              final pick = nextPick;
+              if (pick == null) return null;
+              rules['callers'] = [
+                ...rules['callers'] as List? ?? const [],
+                pick,
+              ];
+              return {'id': pick['id'], 'label': pick['label']};
+            case 'removeCaller':
+              final id = (call.arguments as Map)['id'];
+              rules['callers'] = [
+                for (final caller in rules['callers'] as List? ?? const [])
+                  if ((caller as Map)['id'] != id) caller,
+              ];
+              return null;
+            case 'setOnlyCallers':
+              rules['callOnlyCallers'] = (call.arguments as Map)['enabled'];
               return null;
             case 'saveCallPreset':
               final args = call.arguments as Map;
@@ -1336,14 +1358,16 @@ void main() {
     rules.addAll({'callAlertsSupported': true, 'callAlertsEnabled': true});
     await mount(tester);
     await tap(tester, 'nav-rules');
+    expect(find.text('Everyone'), findsOneWidget);
+    await tap(tester, 'call-vibration');
     // Older settings without a mode ring.
     expect(find.text('Rings until you answer'), findsOneWidget);
-    await tap(tester, 'call-vibration');
+    await tap(tester, 'call-mode');
     await tap(tester, 'call-mode-double');
     expect(rules['callPreset'], 'double');
     expect(rules['callRing'], isFalse);
     expect(find.text('Two pulses · Once per call'), findsOneWidget);
-    await tap(tester, 'call-vibration');
+    await tap(tester, 'call-mode');
     await tap(tester, 'call-mode-ring');
     expect(rules['callRing'], isTrue);
     expect(find.text('Rings until you answer'), findsOneWidget);
@@ -1357,14 +1381,17 @@ void main() {
     rules.addAll({'callAlertsSupported': true, 'callAlertsEnabled': true});
     await mount(tester);
     await tap(tester, 'nav-rules');
-    await tap(tester, 'incoming-calls');
+    // Like the other Rules rows, calls open their own page; the switch is there.
+    expect(find.byKey(const ValueKey('incoming-calls')), findsNothing);
+    await tap(tester, 'call-vibration');
+    await tap(tester, 'calls-enabled');
     expect(calls, isNot(contains('allowPhoneCalls')));
-    await tap(tester, 'incoming-calls');
+    await tap(tester, 'calls-enabled');
     expect(calls.where((c) => c == 'allowPhoneCalls'), hasLength(1));
     // Granted now: the sheet no longer offers it.
     await controller.refresh(force: true);
     await tester.pumpAndSettle();
-    await tap(tester, 'call-vibration');
+    await tap(tester, 'call-mode');
     expect(find.byKey(const ValueKey('allow-phone-calls')), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
@@ -1395,6 +1422,7 @@ void main() {
     await mount(tester);
     await tap(tester, 'nav-rules');
     await tap(tester, 'call-vibration');
+    await tap(tester, 'call-mode');
     await tap(tester, 'allow-phone-calls');
     expect(calls, contains('allowPhoneCalls'));
     await tester.pumpWidget(const SizedBox());
@@ -1411,6 +1439,101 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('nav-relay-badge')), findsWidgets);
     expect(find.byKey(const ValueKey('status-badge-problem')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('only chosen callers: picking opens contacts, the row says who', (
+    tester,
+  ) async {
+    access = true;
+    rules.addAll({'callAlertsSupported': true, 'callAlertsEnabled': true});
+    await mount(tester);
+    await tap(tester, 'nav-rules');
+    expect(find.text('Everyone'), findsOneWidget);
+    await tap(tester, 'call-vibration');
+    expect(find.byKey(const ValueKey('add-caller')), findsNothing);
+    // Nobody chosen yet: choosing "only" goes straight to the contacts.
+    nextPick = {'id': 'a', 'label': 'Mum', 'numberCount': 1, 'hint': '678'};
+    await tap(tester, 'callers-only');
+    expect(rules['callOnlyCallers'], isTrue);
+    expect(calls, contains('pickCaller'));
+    expect(find.text('Added Mum'), findsOneWidget);
+    expect(find.byKey(const ValueKey('caller-a')), findsOneWidget);
+    expect(find.text('1 number · ends in 678'), findsOneWidget);
+    nextPick = {'id': 'b', 'label': 'Alex', 'numberCount': 2};
+    await tap(tester, 'add-caller');
+    expect(find.byKey(const ValueKey('caller-b')), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Only 2 people'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('backing out of the contacts adds nobody', (tester) async {
+    access = true;
+    rules.addAll({
+      'callAlertsSupported': true,
+      'callAlertsEnabled': true,
+      'callOnlyCallers': true,
+    });
+    await mount(tester);
+    await tap(tester, 'nav-rules');
+    expect(find.text('Nobody chosen yet'), findsOneWidget);
+    await tap(tester, 'call-vibration');
+    expect(find.byKey(const ValueKey('callers-empty')), findsOneWidget);
+    await tap(tester, 'add-caller');
+    expect(calls, contains('pickCaller'));
+    expect(find.byType(SnackBar), findsNothing);
+    expect(find.byKey(const ValueKey('callers-empty')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('removing the last caller warns that no calls will buzz', (
+    tester,
+  ) async {
+    access = true;
+    rules.addAll({
+      'callAlertsSupported': true,
+      'callAlertsEnabled': true,
+      'callOnlyCallers': true,
+      'callers': [
+        {'id': 'a', 'label': 'Mum', 'numberCount': 1},
+      ],
+    });
+    await mount(tester);
+    await tap(tester, 'nav-rules');
+    expect(find.text('Only Mum'), findsOneWidget);
+    await tap(tester, 'call-vibration');
+    await tap(tester, 'remove-caller-a');
+    expect(find.textContaining('no calls will buzz'), findsOneWidget);
+    await tap(tester, 'confirm-remove-caller');
+    expect(calls, contains('removeCaller'));
+    expect(find.byKey(const ValueKey('callers-empty')), findsOneWidget);
+    // Back to everyone: the list hides, the chosen callers are kept.
+    await tap(tester, 'callers-everyone');
+    expect(rules['callOnlyCallers'], isFalse);
+    expect(find.byKey(const ValueKey('add-caller')), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the report keeps only how many callers were chosen', (
+    tester,
+  ) async {
+    access = true;
+    rules.addAll({
+      'callAlertsSupported': true,
+      'callAlertsEnabled': true,
+      'callOnlyCallers': true,
+      'callers': [
+        {'id': 'a', 'label': 'Mum', 'numberCount': 1, 'hint': '678'},
+      ],
+    });
+    await mount(tester);
+    final report = controller.exportJson();
+    expect(report, isNot(contains('Mum')));
+    final calls = (controller.report()['calls'] as Map);
+    expect(calls['callerCount'], 1);
+    expect(calls['onlyCallers'], isTrue);
     await tester.pumpWidget(const SizedBox());
   });
 }

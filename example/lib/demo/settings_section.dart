@@ -121,3 +121,14 @@ Future<bool> attemptSave(
     return false;
   }
 }
+
+/// A settings row's second line: what the setting is set to, on one line.
+/// Details belong on the row's own page; a long name is cut with an ellipsis.
+class RowSummary extends StatelessWidget {
+  const RowSummary(this.text, {super.key});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) =>
+      Text(text, maxLines: 1, overflow: TextOverflow.ellipsis);
+}

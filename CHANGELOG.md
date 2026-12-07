@@ -1,5 +1,15 @@
 ## Unreleased
 
+### Air Relay
+
+- **Only people you choose can ring.** Rules → Incoming calls is now its own
+  page. Under *Who can ring*, pick *Only people you choose* and add people with
+  Android's contact picker (no Contacts permission). Phone calls match by
+  number or contact, and calls in apps such as WhatsApp match by the contact's
+  name. Everyone else's calls stay quiet. With the Phone permission, a phone
+  call's ring waits until its notification names the caller. Names and numbers
+  stay on the phone; the diagnostic report only counts them.
+
 ### Package
 
 - **Kotlin API for Android apps without Flutter** (`android/core`, see its

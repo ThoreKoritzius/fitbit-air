@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'apps_page.dart';
+import 'calls_page.dart';
 import 'chats_page.dart';
 import 'demo_controller.dart';
 import 'keywords_page.dart';
 import 'message_tone_page.dart';
-import 'relay_settings.dart';
 import 'settings_section.dart';
 import 'vibration_editor.dart';
 
@@ -53,7 +53,7 @@ class RulesPanel extends StatelessWidget {
               key: const ValueKey('app-picker'),
               leading: const Icon(Icons.apps),
               title: const Text('Apps'),
-              subtitle: Text(_appsSummary(state)),
+              subtitle: RowSummary(_appsSummary(state)),
               trailing: const Icon(Icons.chevron_right),
               onTap: () =>
                   _open(context, AppsPage(controller: state, perform: perform)),
@@ -63,31 +63,12 @@ class RulesPanel extends StatelessWidget {
               key: const ValueKey('keyword-rules'),
               leading: const Icon(Icons.label_important_outline),
               title: const Text('Keywords'),
-              subtitle: Text(keywordsSummary(settings)),
+              subtitle: RowSummary(keywordsSummary(settings)),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => _open(context, KeywordsPage(controller: state)),
             ),
             if (settings.callAlertsSupported)
-              ListTile(
-                key: const ValueKey('call-vibration'),
-                leading: const Icon(Icons.phone_in_talk_outlined),
-                title: const Text('Incoming calls'),
-                subtitle: Text(
-                  settings.callAlertsEnabled ? callModeLabel(settings) : 'Off',
-                ),
-                trailing: Switch(
-                  key: const ValueKey('incoming-calls'),
-                  value: settings.callAlertsEnabled,
-                  onChanged: busy
-                      ? null
-                      : (enabled) => perform(() => _setCalls(state, enabled)),
-                ),
-                onTap: busy
-                    ? null
-                    : settings.callAlertsEnabled
-                    ? () => _editCallMode(context, state)
-                    : () => perform(() => _setCalls(state, true)),
-              ),
+              CallsRow(controller: state, perform: perform),
           ],
         ),
         SettingsSection(
@@ -99,7 +80,7 @@ class RulesPanel extends StatelessWidget {
               key: const ValueKey('default-vibration'),
               leading: const Icon(Icons.vibration),
               title: const Text('Default vibration'),
-              subtitle: Text(settings.defaultPreset.label),
+              subtitle: RowSummary(settings.defaultPreset.label),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => editVibration(
                 context,
@@ -114,7 +95,7 @@ class RulesPanel extends StatelessWidget {
               key: const ValueKey('message-tone-row'),
               leading: const Icon(Icons.auto_awesome_outlined),
               title: const Text('Message tone'),
-              subtitle: Text(messageToneSummary(settings)),
+              subtitle: RowSummary(messageToneSummary(settings)),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => _open(context, MessageTonePage(controller: state)),
             ),
@@ -127,9 +108,9 @@ class RulesPanel extends StatelessWidget {
               key: const ValueKey('quiet-hours'),
               leading: const Icon(Icons.bedtime_outlined),
               title: const Text('Quiet hours'),
-              subtitle: Text(
+              subtitle: RowSummary(
                 settings.quietEnabled
-                    ? '${formatMinute(context, settings.startMinute)} to ${formatMinute(context, settings.endMinute)} · Every day'
+                    ? '${formatMinute(context, settings.startMinute)} – ${formatMinute(context, settings.endMinute)}'
                     : 'Off',
               ),
               trailing: const Icon(Icons.chevron_right),
@@ -139,9 +120,7 @@ class RulesPanel extends StatelessWidget {
               key: const ValueKey('only-while-asleep'),
               secondary: const Icon(Icons.screen_lock_portrait),
               title: const Text('Only when the screen is off'),
-              subtitle: const Text(
-                'Stay quiet for notifications while you’re using the phone. Calls still buzz.',
-              ),
+              subtitle: const RowSummary('Calls still buzz'),
               value: settings.onlyWhileAsleep,
               onChanged: busy
                   ? null
@@ -180,98 +159,6 @@ class RulesPanel extends StatelessWidget {
   }
 }
 
-/// Turning calls on also asks for the Phone permission, so phone calls come
-/// straight from Android. Declining keeps calls working from notifications.
-Future<void> _setCalls(DemoController state, bool enabled) async {
-  await state.setCallAlertsEnabled(enabled);
-  if (enabled && !state.phoneCallAccess) {
-    await state.allowPhoneCalls(openSettings: false);
-  }
-}
-
-/// How an incoming call buzzes: a ring by default, or one of the vibrations once.
-String callModeLabel(RelaySettings settings) => settings.callRing
-    ? 'Rings until you answer'
-    : '${settings.callPreset.label} · Once per call';
-
-Future<void> _editCallMode(BuildContext context, DemoController state) async {
-  final settings = state.settings;
-  // null stands for ringing.
-  final current = settings.callRing ? null : settings.callPreset;
-  final chosen = await showModalBottomSheet<({VibrationPreset? preset})>(
-    context: context,
-    useSafeArea: true,
-    isScrollControlled: true,
-    builder: (context) => SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(8, 16, 8, 8),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: Text(
-                'Incoming calls',
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-            ),
-            RadioGroup<VibrationPreset?>(
-              groupValue: current,
-              onChanged: (value) => Navigator.pop(context, (preset: value)),
-              child: Column(
-                children: [
-                  const RadioListTile<VibrationPreset?>(
-                    key: ValueKey('call-mode-ring'),
-                    value: null,
-                    title: Text('Ring until you answer'),
-                    subtitle: Text(
-                      'About one pulse a second while the call rings',
-                    ),
-                  ),
-                  for (final preset in VibrationPreset.values.where(
-                    (p) => p != VibrationPreset.mute,
-                  ))
-                    RadioListTile<VibrationPreset?>(
-                      key: ValueKey('call-mode-${preset.id}'),
-                      value: preset,
-                      title: Text(preset.label),
-                      subtitle: const Text('Once per call'),
-                    ),
-                ],
-              ),
-            ),
-            if (!state.phoneCallAccess) ...[
-              const Divider(),
-              ListTile(
-                key: const ValueKey('allow-phone-calls'),
-                leading: const Icon(Icons.dialer_sip_outlined),
-                title: const Text('Allow phone access'),
-                subtitle: const Text(
-                  'Phone calls ring more reliably on some phones. Only '
-                  'whether a call rings, never the number.',
-                ),
-                onTap: () {
-                  Navigator.pop(context);
-                  state.allowPhoneCalls();
-                },
-              ),
-            ],
-          ],
-        ),
-      ),
-    ),
-  );
-  if (chosen == null || chosen.preset == current || !context.mounted) return;
-  final preset = chosen.preset;
-  await attemptSave(
-    context,
-    () => preset == null
-        ? state.saveCallPreset(settings.callPreset, ring: true)
-        : state.saveCallPreset(preset),
-  );
-}
-
 void _open(BuildContext context, Widget page) =>
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
 
@@ -286,10 +173,10 @@ String _appsSummary(DemoController state) {
         app['label']! as String,
   ];
   return switch (names.length) {
-    0 => 'None yet · Pick the apps that should buzz',
+    0 => 'None yet',
     1 => names.single,
     2 => '${names[0]} and ${names[1]}',
-    _ => '${names[0]}, ${names[1]} and ${names.length - 2} more',
+    _ => '${names[0]} and ${names.length - 1} more',
   };
 }
 
