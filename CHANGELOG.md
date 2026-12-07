@@ -1,4 +1,7 @@
-## Unreleased
+## 0.5.0
+
+Air Relay only; the `fitbit_air` package is not republished. Its native
+changes below ship inside Air Relay and go into the next package release.
 
 ### Air Relay
 
