@@ -3,7 +3,6 @@ import 'package:fitbit_air/fitbit_air.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'demo_controller.dart';
-import 'relay_settings.dart';
 import 'proximity_gauge.dart';
 
 class FinderPage extends StatefulWidget {
@@ -18,7 +17,9 @@ class _FinderPageState extends State<FinderPage> with WidgetsBindingObserver {
   AirFinderReading? _reading;
   Timer? _clock;
   String? _error;
-  bool _buzzing = false;
+
+  /// When the current Find my Air ring started; null while none runs.
+  DateTime? _ringStarted;
   int _samples = 0;
   int? _minimum, _maximum;
   final _history = <double>[];
@@ -91,6 +92,8 @@ class _FinderPageState extends State<FinderPage> with WidgetsBindingObserver {
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
       unawaited(_stop());
+      // Nobody is looking for it with the app in the background.
+      unawaited(widget.controller.stopFindRing());
     }
   }
 
@@ -98,29 +101,44 @@ class _FinderPageState extends State<FinderPage> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _clock?.cancel();
+    unawaited(widget.controller.stopFindRing());
     unawaited(_subscription?.cancel());
     super.dispose();
   }
 
-  Future<void> _buzz() async {
+  /// Rings the Air until it is found, stopped, or 30 seconds pass.
+  Future<void> _ring() async {
+    unawaited(HapticFeedback.selectionClick());
     setState(() {
-      _buzzing = true;
+      _ringStarted = DateTime.now();
       _error = null;
     });
+    var stopped = false;
     try {
-      await widget.controller.previewPreset(VibrationPreset.doublePulse);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Vibration command verified. Listen for your Air.'),
-          ),
+      await widget.controller.ringToFind();
+    } catch (error) {
+      stopped = _ringStarted == null;
+      // Stopping before the first pulse is not a failure.
+      if (mounted && !stopped) {
+        setState(
+          () => _error = error is PlatformException
+              ? DemoController.recoveryHint(error.code)
+              : 'The ring did not reach your Air. Move closer and try again.',
         );
       }
-    } catch (error) {
-      if (mounted) setState(() => _error = '$error');
     } finally {
-      if (mounted) setState(() => _buzzing = false);
+      if (mounted) setState(() => _ringStarted = null);
     }
+  }
+
+  Future<void> _stopRing() async {
+    setState(() => _ringStarted = null);
+    await widget.controller.stopFindRing();
+  }
+
+  Future<void> _found() async {
+    if (_ringStarted != null) await _stopRing();
+    if (mounted) Navigator.pop(context);
   }
 
   @override
@@ -268,15 +286,25 @@ class _FinderPageState extends State<FinderPage> with WidgetsBindingObserver {
             style: Theme.of(context).textTheme.bodyMedium,
           ),
           const SizedBox(height: 20),
-          FilledButton.icon(
-            key: const ValueKey('finder-vibrate'),
-            onPressed: fresh && !_buzzing ? _buzz : null,
-            icon: const Icon(Icons.vibration),
-            label: Text(_buzzing ? 'Sending vibration…' : 'Vibrate my Air'),
+          _RingButton(
+            started: _ringStarted,
+            enabled: fresh && !widget.controller.findRinging,
+            onRing: _ring,
+            onStop: _stopRing,
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
+          Text(
+            'Your Air vibrates strongly for up to 30 seconds. It has no '
+            'speaker, so listen for a buzz on hard surfaces.',
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 16),
           OutlinedButton.icon(
-            onPressed: () => Navigator.pop(context),
+            key: const ValueKey('finder-found'),
+            onPressed: _found,
             icon: const Icon(Icons.check),
             label: const Text('I found it'),
           ),
@@ -323,7 +351,7 @@ class _FinderPageState extends State<FinderPage> with WidgetsBindingObserver {
                         ),
                         SizedBox(height: 12),
                         Text(
-                          '3. When the signal is strong, vibrate your Air and listen nearby.',
+                          '3. When the signal is strong, ring your Air and listen nearby.',
                         ),
                         SizedBox(height: 20),
                         Text(
@@ -365,6 +393,53 @@ class _FinderPageState extends State<FinderPage> with WidgetsBindingObserver {
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Ring my Air, or while ringing: Stop ringing with the time left.
+class _RingButton extends StatelessWidget {
+  const _RingButton({
+    required this.started,
+    required this.enabled,
+    required this.onRing,
+    required this.onStop,
+  });
+  final DateTime? started;
+  final bool enabled;
+  final VoidCallback onRing;
+  final VoidCallback onStop;
+
+  @override
+  Widget build(BuildContext context) {
+    final started = this.started;
+    if (started == null) {
+      return FilledButton.icon(
+        key: const ValueKey('finder-ring'),
+        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
+        onPressed: enabled ? onRing : null,
+        icon: const Icon(Icons.vibration),
+        label: const Text('Ring my Air'),
+      );
+    }
+    const total = DemoController.findRingLength;
+    final left = total - DateTime.now().difference(started);
+    final seconds = left.isNegative ? 0 : (left.inMilliseconds / 1000).ceil();
+    return Semantics(
+      liveRegion: true,
+      child: FilledButton.tonalIcon(
+        key: const ValueKey('finder-stop-ring'),
+        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
+        onPressed: onStop,
+        icon: SizedBox.square(
+          dimension: 20,
+          child: CircularProgressIndicator(
+            strokeWidth: 2.5,
+            value: (seconds / total.inSeconds).clamp(0.0, 1.0),
+          ),
+        ),
+        label: Text('Stop ringing · 0:${seconds.toString().padLeft(2, '0')}'),
       ),
     );
   }

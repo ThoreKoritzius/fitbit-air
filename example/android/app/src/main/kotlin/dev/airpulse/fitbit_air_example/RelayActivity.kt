@@ -17,12 +17,14 @@ internal data class RelayActivity(
     val errorCode: String? = null,
     val preset: String? = null,
     val tone: String? = null,
+    /** An incoming call rather than a message; never who called. */
+    val call: Boolean = false,
 ) {
     fun toMap(): Map<String, Any?> = mapOf(
         "commandId" to commandId, "sourcePackage" to sourcePackage,
         "stage" to stage, "atMillis" to atMillis,
         "latencyMillis" to latencyMillis, "errorCode" to errorCode,
-        "preset" to preset, "tone" to tone,
+        "preset" to preset, "tone" to tone, "call" to call,
     )
 }
 
@@ -49,7 +51,8 @@ internal object RelayHistory {
                 if (value.isNull("errorCode")) null else value.getString("errorCode"),
                 // Entries saved before these fields existed have neither key.
                 if (value.isNull("preset")) null else value.getString("preset"),
-                if (value.isNull("tone")) null else value.getString("tone"))
+                if (value.isNull("tone")) null else value.getString("tone"),
+                value.optBoolean("call", false))
         }
     }.getOrDefault(emptyList())
 

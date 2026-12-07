@@ -454,7 +454,7 @@ class CalendarRelayService : Service() {
         if (!RelayCallPolicy.accepts(packageName, selectedPackages, phoneCall || isPhoneApp(packageName))) {
             android.util.Log.i("AirRelay", "call from $packageName ignored: app not selected")
             RelayCallSignals.outcome(key, "app_not_selected")
-            record(nextId(), packageName, postedAt, "filtered")
+            record(nextId(), packageName, postedAt, "filtered", call = true)
             return
         }
         if (!config.calls.accepts(caller)) {
@@ -464,7 +464,7 @@ class CalendarRelayService : Service() {
             // Only the outcome: who called is never logged or kept.
             RelayCallSignals.outcome(key, if (caller?.known == true) "caller_not_chosen" else "caller_unknown")
             if (heldBack.size >= 16) heldBack.clear()
-            if (heldBack.add(key)) record(nextId(), packageName, postedAt, "filtered")
+            if (heldBack.add(key)) record(nextId(), packageName, postedAt, "filtered", call = true)
             return
         }
         // "Only when the screen is off" does not apply: a ringing call turns the screen on
@@ -477,9 +477,9 @@ class CalendarRelayService : Service() {
                 // Not ringing yet: a later post may name a caller who gets through.
                 ringingCalls.onEnded(key)
                 if (heldBack.size >= 16) heldBack.clear()
-                if (heldBack.add(key)) record(nextId(), packageName, postedAt, silence, match = match)
+                if (heldBack.add(key)) record(nextId(), packageName, postedAt, silence, match = match, call = true)
             } else {
-                record(nextId(), packageName, postedAt, silence, match = match)
+                record(nextId(), packageName, postedAt, silence, match = match, call = true)
             }
             return
         }
@@ -536,6 +536,10 @@ class CalendarRelayService : Service() {
             return
         }
         if (completion != null) previewReplies[id] = completion
+        if (ringingCall != null) {
+            if (callIds.size >= 64) callIds.clear()
+            callIds += id
+        }
         choices[id] = RelayBurstChoice(match, System.currentTimeMillis(), ringingCall, reminder)
         record(id, sbnPackage, postedAt, "detected", match = match)
         val now = System.currentTimeMillis()
@@ -712,10 +716,45 @@ class CalendarRelayService : Service() {
     private fun nextId() = "relay-${System.currentTimeMillis()}-${++sequence}"
 
     private fun record(id: String, sbnPackage: String?, postedAt: Long, stage: String, code: String? = null,
-                       match: RelayMatch? = null, category: String? = match?.category) {
+                       match: RelayMatch? = null, category: String? = match?.category, call: Boolean = id in callIds) {
         val now = System.currentTimeMillis()
         RelayHistory.add(this, RelayActivity(id, sbnPackage, stage, now, maxOf(0, now - postedAt), code,
-            match?.preset?.id, category))
+            match?.preset?.id, category, call))
+    }
+
+    /** Alerts that are incoming calls, so history can say "call" (never who). */
+    private val callIds = mutableSetOf<String>()
+
+    /** Find my Air is ringing the Air from this relay; at most one ring. */
+    private var findRinging = false
+
+    /**
+     * Find my Air while the relay holds the Air: one ring of strong pulses until [stopFindRing]
+     * or [FIND_RING_MS]. Only from the user, outside the alert queue, and never while another
+     * vibration runs. Quiet hours and pause do not apply: the user asked for it.
+     */
+    internal fun findRing(completion: (RelayWorkerResult) -> Unit) {
+        check(ready && !stopping) { "Wait until the relay is listening." }
+        check(!findRinging && activeRing == null && pending == 0) { "Wait for the current vibration." }
+        val worker = checkNotNull(channel) { "Wait until the relay is listening." }
+        findRinging = true
+        begin()
+        fun finished(result: RelayWorkerResult) {
+            findRinging = false
+            end()
+            completion(result)
+        }
+        worker.invokeMethod("ring", mapOf(
+            "intensity" to RelayPreset.HIGH.intensity, "gapMillis" to RING_GAP_MS, "maxMillis" to FIND_RING_MS,
+        ), object : MethodChannel.Result {
+            override fun success(result: Any?) = finished(RelayWorkerResult.decode(result))
+            override fun error(code: String, message: String?, details: Any?) = finished(RelayWorkerResult("failed", "WORKER_ERROR"))
+            override fun notImplemented() = finished(RelayWorkerResult("failed", "WORKER_UNAVAILABLE"))
+        })
+    }
+
+    internal fun stopFindRing() {
+        if (findRinging) channel?.invokeMethod("stopRing", null)
     }
 
     fun requestStop(reason: String) {
@@ -779,6 +818,8 @@ class CalendarRelayService : Service() {
         private const val RING_GAP_MS = 800
         /** Phones ring for about 30–60 s; the ring also stops as soon as the call does. */
         private const val RING_MAX_MS = 45_000
+        /** Find my Air rings for at most 30 s: the ring holds the Air, so Google Health waits. */
+        const val FIND_RING_MS = 30_000
         private const val REMINDER_ALARM = "AirRelay:repeat"
         private var starting = false
         private var cancelStart = false

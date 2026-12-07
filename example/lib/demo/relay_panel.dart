@@ -4,10 +4,11 @@ import 'package:flutter/services.dart';
 
 import 'demo_controller.dart';
 import 'rules_panel.dart';
-import 'relay_settings.dart';
 import 'relay_status.dart';
 import 'relay_toggle_button.dart';
 import 'air_status_strip.dart';
+import 'finder_page.dart';
+import 'home_activity.dart';
 import 'setup_page.dart';
 import 'status_style.dart';
 
@@ -46,7 +47,7 @@ class RelayPanel extends StatelessWidget {
     }
   }
 
-  /// Fixed-size so progress and confirmation never move the layout.
+  /// Same size whatever it shows, so progress never moves the layout.
   Widget _testButton(BuildContext context, DemoController state) {
     final sending = testFeedback == 'sending';
     final sent = testFeedback == 'sent';
@@ -66,36 +67,16 @@ class RelayPanel extends StatelessWidget {
     return Semantics(
       label: 'Test vibration',
       liveRegion: true,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minWidth: 112),
-        child: TextButton.icon(
-          key: const ValueKey('test-vibration'),
-          onPressed: enabled ? testVibration : null,
-          // Keep progress and confirmation in the accent colour, not greyed.
-          style: sending || sent
-              ? TextButton.styleFrom(
-                  disabledForegroundColor: Theme.of(
-                    context,
-                  ).colorScheme.primary,
-                )
-              : null,
-          icon: sending
-              ? SizedBox.square(
-                  dimension: 16,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: Theme.of(context).colorScheme.primary,
-                  ),
-                )
-              : Icon(sent ? Icons.check : Icons.vibration, size: 18),
-          label: Text(
-            sending
-                ? 'Sending…'
-                : sent
-                ? 'Sent'
-                : 'Try it',
-          ),
-        ),
+      child: _QuickAction(
+        key: const ValueKey('test-vibration'),
+        icon: sent ? Icons.check : Icons.vibration,
+        label: sending
+            ? 'Sending…'
+            : sent
+            ? 'Sent'
+            : 'Try it',
+        busy: sending,
+        onPressed: enabled ? testVibration : null,
       ),
     );
   }
@@ -153,12 +134,6 @@ class RelayPanel extends StatelessWidget {
             'Taking a break' => 'Paused',
             _ => status.title,
           };
-    final recent = state.history
-        .where(
-          (e) => !const {'detected', 'queued', 'merged'}.contains(e['stage']),
-        )
-        .take(3)
-        .toList();
     final enabled =
         state.initialized &&
         !state.changingRelay &&
@@ -175,76 +150,83 @@ class RelayPanel extends StatelessWidget {
       RelayRecovery.update => 'Check for updates',
       _ => 'Check setup',
     };
+    final detail = needsSetup
+        ? 'Pick up where you left off.'
+        : state.startWaitMessage != null
+        ? state.startWaitMessage!
+        : attention && !transitioning
+        ? status.detail
+        : paused
+        ? (state.settings.pauseUntil == -1
+              ? 'Until you resume'
+              : 'Until ${TimeOfDay.fromDateTime(DateTime.fromMillisecondsSinceEpoch(state.settings.pauseUntil)).format(context)}')
+        : state.relayRunning && state.settings.silenceReason == 'quiet_hours'
+        ? 'Until ${formatMinute(context, state.settings.endMinute)}'
+        : state.selectedAppsSummary;
+    final style = StatusStyle.of(context, level);
+    final warn =
+        (level == StatusLevel.warning || level == StatusLevel.problem) &&
+        !needsSetup;
+    final issues = _issues(context, state);
     return ListView(
       key: const ValueKey('relay-scroll'),
       controller: scrollController,
-      padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
       children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12),
+        // Is it working? One card: state, why or until when, and the Air.
+        Container(
+          key: const ValueKey('relay-status-card'),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+          decoration: BoxDecoration(
+            color: Color.alphaBlend(
+              style.background.withValues(alpha: .35),
+              colors.surfaceContainerLow,
+            ),
+            borderRadius: BorderRadius.circular(24),
+          ),
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              StatusEmblem(
-                key: const ValueKey('relay-emblem'),
-                level: level,
-                paused: paused,
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'Fitbit Air',
-                style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                  color: colors.onSurfaceVariant,
-                  letterSpacing: .3,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                title,
-                key: const ValueKey('relay-status'),
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: -.7,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                needsSetup
-                    ? 'Pick up where you left off.'
-                    : state.startWaitMessage != null
-                    ? state.startWaitMessage!
-                    : attention && !transitioning
-                    ? status.detail
-                    : state.selectedAppsSummary,
-                key: const ValueKey('relay-status-detail'),
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color:
-                      (level == StatusLevel.warning ||
-                              level == StatusLevel.problem) &&
-                          !needsSetup
-                      ? StatusStyle.of(context, level).foreground
-                      : colors.onSurfaceVariant,
-                ),
+              Row(
+                children: [
+                  StatusEmblem(
+                    key: const ValueKey('relay-emblem'),
+                    level: level,
+                    paused: paused,
+                    size: 56,
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          key: const ValueKey('relay-status'),
+                          style: Theme.of(context).textTheme.titleLarge
+                              ?.copyWith(
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: -.3,
+                              ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          detail,
+                          key: const ValueKey('relay-status-detail'),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: warn
+                                ? style.foreground
+                                : colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
               AirStatusStrip(controller: state),
-              if (paused)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                    state.settings.pauseUntil == -1
-                        ? 'Until you resume'
-                        : 'Until ${TimeOfDay.fromDateTime(DateTime.fromMillisecondsSinceEpoch(state.settings.pauseUntil)).format(context)}',
-                  ),
-                ),
-              if (state.relayRunning &&
-                  state.settings.silenceReason == 'quiet_hours')
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                    'Until ${formatMinute(context, state.settings.endMinute)}',
-                  ),
-                ),
             ],
           ),
         ),
@@ -295,368 +277,314 @@ class RelayPanel extends StatelessWidget {
               style: TextStyle(color: colors.error),
             ),
           ),
-        if (!needsSetup)
-          Wrap(
-            alignment: WrapAlignment.center,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8,
+        if (needsFix && state.relayRunning)
+          Align(
+            child: TextButton(
+              onPressed: () => _recover(context, status.recovery),
+              child: Text(recoveryLabel),
+            ),
+          ),
+        // What can I do right now? Three equal actions.
+        if (!needsSetup) ...[
+          const SizedBox(height: 12),
+          Row(
             children: [
-              if (!paused || transitioning)
-                PopupMenuButton<int>(
-                  key: const ValueKey('pause-relay'),
-                  tooltip: 'Pause notifications',
-                  enabled:
-                      displayedRunning &&
-                      !transitioning &&
-                      !state.changingRelay,
-                  onSelected: (minutes) =>
-                      perform(() => state.setPause(minutes)),
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(
-                      value: 15,
-                      child: Text('Pause for 15 minutes'),
-                    ),
-                    PopupMenuItem(value: 60, child: Text('Pause for 1 hour')),
-                    PopupMenuItem(
-                      value: -1,
-                      child: Text('Pause until I resume'),
-                    ),
-                  ],
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.pause,
-                          size: 18,
-                          color: displayedRunning
-                              ? colors.primary
-                              : colors.onSurfaceVariant,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          'Pause',
-                          style: TextStyle(
-                            color: displayedRunning
-                                ? colors.primary
-                                : colors.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              if (paused && !transitioning)
-                TextButton(
-                  key: const ValueKey('relay-toggle'),
-                  onPressed: enabled
-                      ? () {
-                          unawaited(HapticFeedback.selectionClick());
-                          perform(state.stopRelay);
-                        }
-                      : null,
-                  child: const Text('Stop'),
-                ),
-              _testButton(context, state),
-              if (needsFix && state.relayRunning)
-                TextButton(
-                  onPressed: () => _recover(context, status.recovery),
-                  child: Text(recoveryLabel),
-                ),
-            ],
-          ),
-        if (state.notificationControlsAllowed == false && state.setupCompleted)
-          ListTile(
-            key: const ValueKey('missing-notification-controls'),
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.notifications_off_outlined),
-            title: const Text('Relay controls are hidden'),
-            trailing: TextButton(
-              onPressed: () =>
-                  _setup(context, state, initialStep: SetupStep.notifications),
-              child: const Text('Allow'),
-            ),
-          ),
-        if (state.suggestUnrestrictedBattery)
-          ListTile(
-            key: const ValueKey('battery-restricted'),
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.battery_alert_outlined),
-            title: const Text('Let Air Relay run in the background'),
-            subtitle: const Text(
-              'This phone can pause apps to save battery, which delays buzzes. Allow Air Relay background use without restrictions.',
-            ),
-            trailing: TextButton(
-              key: const ValueKey('battery-settings'),
-              onPressed: () => perform(state.openBatterySettings),
-              child: const Text('Open'),
-            ),
-          ),
-        if (state.suggestPhoneAccess)
-          ListTile(
-            key: const ValueKey('phone-access-suggestion'),
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.phone_in_talk_outlined),
-            title: const Text('Let phone calls ring reliably'),
-            subtitle: const Text(
-              'Allow phone access so Air Relay sees calls ringing directly. Only whether a call rings, never the number.',
-            ),
-            trailing: TextButton(
-              key: const ValueKey('allow-phone-access'),
-              onPressed: () => perform(state.allowPhoneCalls),
-              child: const Text('Allow'),
-            ),
-          ),
-        if (state.showFirmwareNotice) _firmwareNotice(context, state),
-        const SizedBox(height: 16),
-        const Divider(),
-        ListTile(
-          key: const ValueKey('home-rules'),
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.tune),
-          title: const Text('Apps & people'),
-          subtitle: Text(state.selectedAppsSummary),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: openRules,
-        ),
-        const Divider(),
-        const SizedBox(height: 16),
-        Text('Recent activity', style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 8),
-        if (recent.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 16),
-            child: Text(
-              'Your alerts will appear here.',
-              style: TextStyle(color: colors.onSurfaceVariant),
-            ),
-          ),
-        for (final entry in recent) _activity(context, entry),
-        if (state.history.isNotEmpty)
-          ExpansionTile(
-            key: const ValueKey('activity-details'),
-            tilePadding: EdgeInsets.zero,
-            title: const Text('Activity details'),
-            children: [
-              if (state.history.isEmpty) const Text('No activity yet.'),
-              for (final entry in state.history.take(100))
-                _activity(context, entry, detailed: true),
-              Wrap(
-                spacing: 8,
-                children: [
-                  TextButton.icon(
-                    key: const ValueKey('export-report'),
-                    onPressed: exportReport,
-                    icon: const Icon(Icons.copy, size: 18),
-                    label: const Text('Copy diagnostic report'),
-                  ),
-                  TextButton(
-                    key: const ValueKey('clear-history'),
-                    onPressed: state.changingRelay
-                        ? null
-                        : () => perform(state.clearHistory),
-                    child: const Text('Clear history'),
-                  ),
-                ],
+              Expanded(
+                child: paused && !transitioning
+                    ? _QuickAction(
+                        key: const ValueKey('relay-toggle'),
+                        icon: Icons.stop,
+                        label: 'Stop',
+                        onPressed: enabled
+                            ? () {
+                                unawaited(HapticFeedback.selectionClick());
+                                perform(state.stopRelay);
+                              }
+                            : null,
+                      )
+                    : _pauseAction(
+                        context,
+                        state,
+                        enabled:
+                            displayedRunning &&
+                            !transitioning &&
+                            !state.changingRelay,
+                      ),
               ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _QuickAction(
+                  key: const ValueKey('home-find-my-air'),
+                  icon: Icons.radar,
+                  label: 'Find my Air',
+                  onPressed: state.initialized
+                      ? () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => FinderPage(controller: state),
+                          ),
+                        )
+                      : null,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(child: _testButton(context, state)),
             ],
           ),
+        ],
+        // Anything wrong? One card at a time, most important first.
+        if (issues.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          _IssueCard(issues: issues),
+        ],
+        const SizedBox(height: 24),
+        // What happened?
+        HomeActivity(
+          controller: state,
+          exportReport: exportReport,
+          perform: perform,
+        ),
       ],
     );
   }
 
-  Widget _firmwareNotice(BuildContext context, DemoController state) {
-    final colors = Theme.of(context).colorScheme;
-    return Container(
-      key: const ValueKey('firmware-notice'),
-      margin: const EdgeInsets.only(top: 16),
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerHighest.withValues(alpha: .6),
-        borderRadius: BorderRadius.circular(16),
+  Widget _pauseAction(
+    BuildContext context,
+    DemoController state, {
+    required bool enabled,
+  }) => PopupMenuButton<int>(
+    key: const ValueKey('pause-relay'),
+    tooltip: 'Pause notifications',
+    enabled: enabled,
+    onSelected: (minutes) => perform(() => state.setPause(minutes)),
+    itemBuilder: (_) => const [
+      PopupMenuItem(value: 15, child: Text('Pause for 15 minutes')),
+      PopupMenuItem(value: 60, child: Text('Pause for 1 hour')),
+      PopupMenuItem(value: -1, child: Text('Pause until I resume')),
+    ],
+    child: _QuickAction(icon: Icons.pause, label: 'Pause', enabled: enabled),
+  );
+
+  /// Suggestions and problems, most important first. Each keeps its own key.
+  List<Widget> _issues(BuildContext context, DemoController state) => [
+    if (state.notificationControlsAllowed == false && state.setupCompleted)
+      _Issue(
+        key: const ValueKey('missing-notification-controls'),
+        icon: Icons.notifications_off_outlined,
+        title: 'Relay controls are hidden',
+        body:
+            'Allow Air Relay’s notification to pause or stop it from the shade.',
+        action: TextButton(
+          onPressed: () =>
+              _setup(context, state, initialStep: SetupStep.notifications),
+          child: const Text('Allow'),
+        ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.system_update_outlined, color: colors.primary),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  'Your Air has new firmware',
-                  style: Theme.of(context).textTheme.titleSmall,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
+    if (state.suggestUnrestrictedBattery)
+      _Issue(
+        key: const ValueKey('battery-restricted'),
+        icon: Icons.battery_alert_outlined,
+        title: 'Let Air Relay run in the background',
+        body:
+            'This phone can pause apps to save battery, which delays buzzes. Allow Air Relay background use without restrictions.',
+        action: TextButton(
+          key: const ValueKey('battery-settings'),
+          onPressed: () => perform(state.openBatterySettings),
+          child: const Text('Open'),
+        ),
+      ),
+    if (state.suggestPhoneAccess)
+      _Issue(
+        key: const ValueKey('phone-access-suggestion'),
+        icon: Icons.phone_in_talk_outlined,
+        title: 'Let phone calls ring reliably',
+        body:
+            'Allow phone access so Air Relay sees calls ringing directly. Only whether a call rings, never the number.',
+        action: TextButton(
+          key: const ValueKey('allow-phone-access'),
+          onPressed: () => perform(state.allowPhoneCalls),
+          child: const Text('Allow'),
+        ),
+      ),
+    if (state.showFirmwareNotice)
+      _Issue(
+        key: const ValueKey('firmware-notice'),
+        icon: Icons.system_update_outlined,
+        title: 'Your Air has new firmware',
+        body:
             'Air Relay hasn’t been tested with firmware ${state.firmware} yet. '
             'It usually keeps working. If alerts stop arriving, check for an update.',
+        action: Wrap(
+          children: [
+            TextButton(
+              key: const ValueKey('dismiss-firmware-notice'),
+              onPressed: () => perform(state.dismissFirmwareNotice),
+              child: const Text('Got it'),
+            ),
+            TextButton(
+              onPressed: () => perform(state.openReleases),
+              child: const Text('Check for updates'),
+            ),
+          ],
+        ),
+      ),
+  ];
+}
+
+/// One of Home's three actions: an icon over a short label, all the same size.
+class _QuickAction extends StatelessWidget {
+  const _QuickAction({
+    super.key,
+    required this.icon,
+    required this.label,
+    this.onPressed,
+    this.enabled,
+    this.busy = false,
+  });
+  final IconData icon;
+  final String label;
+  final VoidCallback? onPressed;
+
+  /// Overrides [onPressed] for display only, when a parent handles the tap.
+  final bool? enabled;
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final active = enabled ?? onPressed != null;
+    final color = active || busy
+        ? colors.onSecondaryContainer
+        : colors.onSurface.withValues(alpha: .38);
+    final content = Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox.square(
+            dimension: 22,
+            child: busy
+                ? Padding(
+                    padding: const EdgeInsets.all(2),
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: color,
+                    ),
+                  )
+                : Icon(icon, size: 22, color: color),
           ),
-          Align(
-            alignment: Alignment.centerRight,
-            child: Wrap(
-              spacing: 4,
+          const SizedBox(height: 6),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(
+              context,
+            ).textTheme.labelLarge?.copyWith(color: color),
+          ),
+        ],
+      ),
+    );
+    final background = active || busy
+        ? colors.secondaryContainer.withValues(alpha: .6)
+        : colors.onSurface.withValues(alpha: .06);
+    // Inside a PopupMenuButton the menu handles the tap.
+    if (onPressed == null && enabled != null) {
+      return Material(
+        color: background,
+        borderRadius: BorderRadius.circular(18),
+        child: content,
+      );
+    }
+    return Material(
+      color: background,
+      borderRadius: BorderRadius.circular(18),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(onTap: onPressed, child: content),
+    );
+  }
+}
+
+class _Issue extends StatelessWidget {
+  const _Issue({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.body,
+    required this.action,
+  });
+  final IconData icon;
+  final String title;
+  final String body;
+  final Widget action;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, color: Theme.of(context).colorScheme.primary),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                TextButton(
-                  key: const ValueKey('dismiss-firmware-notice'),
-                  onPressed: () => perform(state.dismissFirmwareNotice),
-                  child: const Text('Got it'),
-                ),
-                TextButton(
-                  onPressed: () => perform(state.openReleases),
-                  child: const Text('Check for updates'),
-                ),
+                Text(title, style: Theme.of(context).textTheme.titleSmall),
+                const SizedBox(height: 4),
+                Text(body, style: Theme.of(context).textTheme.bodyMedium),
               ],
             ),
           ),
         ],
       ),
-    );
-  }
-
-  Widget _activity(
-    BuildContext context,
-    Map<String, Object?> entry, {
-    bool detailed = false,
-  }) {
-    final stage = entry['stage'] as String? ?? 'unknown';
-    final title = switch (stage) {
-      'detected' => 'Notification detected',
-      'combined' => 'Combined into one vibration',
-      'paused' => 'Quiet: notifications paused',
-      'quiet_hours' => 'Quiet: scheduled quiet hours',
-      'phone_awake' => 'Quiet: phone awake',
-      'call_ended' => 'Skipped: call stopped ringing',
-      'filtered' => 'Skipped by your rules',
-      'silent' => 'Skipped: silent notification',
-      'merged' => 'Merged into next vibration',
-      'queued' => 'Queued',
-      'verified' => 'Command verified',
-      'expired' => 'Expired before execution',
-      'queue_full' => 'Dropped: queue full',
-      'cancelled' => 'Cancelled before execution',
-      'duplicate' => 'Duplicate suppressed',
-      'interrupted' => 'Interrupted; delivery uncertain',
-      'resumed' => 'Notifications resumed automatically',
-      _ => 'Command failed',
-    };
-    final packageName = entry['sourcePackage'];
-    final resumed = stage == 'resumed';
-    final source = resumed
-        ? 'Air Relay'
-        : packageName == null
-        ? 'Test vibration'
-        : controller.apps
-                  .where((app) => app['packageName'] == packageName)
-                  .map((app) => app['label'] as String)
-                  .firstOrNull ??
-              'Selected app';
-    final millis = entry['atMillis'] as int?;
-    final time = millis == null
-        ? ''
-        : TimeOfDay.fromDateTime(
-            DateTime.fromMillisecondsSinceEpoch(millis),
-          ).format(context);
-    final code = entry['errorCode'] as String?;
-    // Vibration and message tone or keyword category; absent on older entries.
-    final presetId = entry['preset'] as String?;
-    final tone = switch (entry['tone']) {
-      'urgent' => 'Urgent',
-      'negative' => 'Negative',
-      'neutral' => 'Neutral',
-      'keyword' => 'Keyword',
-      _ => null,
-    };
-    final signal = [
-      if (presetId != null) VibrationPreset.parse(presetId).label,
-      ?tone,
-    ].join(' · ');
-    final signalPart = signal.isEmpty ? '' : ' · $signal';
-    return ListTile(
-      key: ValueKey(
-        '${detailed ? "detail" : "activity"}-${entry['commandId']}-$stage',
-      ),
-      leading: Icon(
-        resumed
-            ? Icons.restart_alt
-            : stage == 'verified'
-            ? Icons.check_circle_outline
-            : stage == 'failed' || stage == 'interrupted'
-            ? Icons.error_outline
-            : Icons.history,
-      ),
-      contentPadding: detailed ? null : EdgeInsets.zero,
-      title: Text(detailed ? '$source · $title' : source),
-      subtitle: Text(
-        detailed
-            ? '$time$signalPart${entry['latencyMillis'] == null ? "" : " · ${entry['latencyMillis']} ms total"}${code == null ? "" : "\n${DemoController.recoveryHint(code)}"}'
-            : '${switch (stage) {
-                'verified' => 'Sent',
-                'failed' || 'interrupted' => 'Not confirmed',
-                'combined' || 'merged' => 'Combined',
-                'paused' || 'quiet_hours' => 'Quiet',
-                'phone_awake' => 'Quiet · Phone awake',
-                'silent' => 'Skipped · Silent',
-                'resumed' => 'Resumed automatically',
-                _ => 'Skipped',
-              }}$signalPart · $time',
-      ),
-      trailing: detailed ? null : const Icon(Icons.chevron_right, size: 18),
-      onTap: detailed
-          ? null
-          : () => showModalBottomSheet<void>(
-              context: context,
-              useSafeArea: true,
-              isScrollControlled: true,
-              builder: (context) => SingleChildScrollView(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      source,
-                      style: Theme.of(context).textTheme.headlineSmall,
-                    ),
-                    const SizedBox(height: 8),
-                    Text('$title$signalPart · $time'),
-                    const SizedBox(height: 16),
-                    Text(
-                      resumed
-                          ? resumedExplanation(entry['commandId'] as String?)
-                          : code != null
-                          ? DemoController.recoveryHint(code)
-                          : stage == 'verified'
-                          ? 'Your Air acknowledged the vibration command.'
-                          : 'This alert was handled according to your notification rules.',
-                    ),
-                    const SizedBox(height: 24),
-                    FilledButton(
-                      onPressed: () => Navigator.pop(context),
-                      child: const Text('Done'),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-    );
-  }
+      Align(alignment: Alignment.centerRight, child: action),
+    ],
+  );
 }
 
-/// Why the relay came back on its own, from the history entry's fixed label.
-String resumedExplanation(String? commandId) {
-  final reason = commandId?.split('-').elementAtOrNull(1);
-  final cause = switch (reason) {
-    'restart' => 'after your phone restarted',
-    'update' => 'after Air Relay was updated',
-    'listener' => 'after Android reconnected notification access',
-    'process' => 'after Android closed Air Relay in the background',
-    'watchdog' => 'after a stuck command',
-    _ => 'after an interruption',
-  };
-  return 'You left notifications on, so Air Relay turned them back on $cause. Tap Stop if you want them off.';
+/// The first issue, and the others behind "N more".
+class _IssueCard extends StatefulWidget {
+  const _IssueCard({required this.issues});
+  final List<Widget> issues;
+
+  @override
+  State<_IssueCard> createState() => _IssueCardState();
+}
+
+class _IssueCardState extends State<_IssueCard> {
+  bool _all = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final more = widget.issues.length - 1;
+    return Container(
+      key: const ValueKey('home-issues'),
+      padding: const EdgeInsets.fromLTRB(16, 16, 8, 4),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerHighest.withValues(alpha: .6),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (i, issue) in widget.issues.indexed)
+            if (i == 0 || _all) ...[
+              if (i > 0) const Divider(height: 16),
+              issue,
+            ],
+          if (more > 0)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                key: const ValueKey('home-issues-more'),
+                onPressed: () => setState(() => _all = !_all),
+                child: Text(_all ? 'Show less' : '$more more'),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }
