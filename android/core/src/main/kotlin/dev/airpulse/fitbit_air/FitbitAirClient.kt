@@ -554,11 +554,17 @@ internal class FitbitAirClient(context: Context) {
     }
 
     @SuppressLint("MissingPermission")
-    private fun findBondedAir(): BluetoothDevice? {
+    /**
+     * The bonded Air, or null. Never throws: timers (a waiting command, warm-link
+     * rebuilds) call it after the Nearby devices permission may have been revoked.
+     */
+    private fun findBondedAir(): BluetoothDevice? = try {
         val manager = appContext.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
-        return manager.adapter?.bondedDevices?.firstOrNull {
+        manager.adapter?.bondedDevices?.firstOrNull {
             it.name?.contains("Fitbit Air", ignoreCase = true) == true
         }
+    } catch (_: SecurityException) {
+        null
     }
 
     @SuppressLint("MissingPermission")
@@ -576,7 +582,11 @@ internal class FitbitAirClient(context: Context) {
         val address = deviceId ?: findBondedAir()?.address
         val wait = AirLinkRelease.remaining(address, SystemClock.elapsedRealtime())
         if (wait > 0) {
-            deferredStart.defer(operation, wait, result) { startOperation(result, operation, deviceId) }
+            // The permission is checked again when it resumes: revoked meanwhile, the
+            // command gets BLUETOOTH_PERMISSION once instead of a crash.
+            deferredStart.defer(operation, wait, result) {
+                withBluetoothPermission(result) { startOperation(result, operation, deviceId) }
+            }
             return
         }
         val device = if (deviceId == null) findBondedAir() else {
@@ -914,6 +924,8 @@ internal class FitbitAirClient(context: Context) {
 
     /** Replaces the warm link unless a command is using it. */
     private fun rebuildWarmLink(reason: String) {
+        // Revoked Nearby devices permission: stop quietly; the watchdog tries again later.
+        if (!hasPermissions(appContext)) return
         val device = findBondedAir() ?: return
         when (AirLinkReset.warmLinkStep(warmLinkWanted, pendingResult != null,
             AirLinkRelease.remaining(device.address, SystemClock.elapsedRealtime()))) {
@@ -1623,6 +1635,9 @@ internal class FitbitAirClient(context: Context) {
      */
     private fun bluetoothServiceDied(error: Throwable) {
         android.util.Log.w("FitbitAir", "Bluetooth service stopped: ${error.javaClass.simpleName}")
+        // Unlike an ordinary disconnect (the warm link reconnects by itself, so it is kept),
+        // this client object is dead: never reuse the borrowed warm link.
+        if (usingWarmLink) warmLinkUnresponsive = true
         AirTransportDiagnostics.recordLinkRecovery("bluetooth_service_died")
         finishError("GATT_DISCONNECTED", "Android's Bluetooth service stopped; delivery is uncertain.")
     }
