@@ -5,7 +5,7 @@ import 'package:flutter/services.dart';
 import 'demo_controller.dart';
 import 'quiet_hours_page.dart';
 import 'relay_status.dart';
-import 'relay_toggle_button.dart';
+import 'relay_switch.dart';
 import 'air_status_strip.dart';
 import 'finder_page.dart';
 import 'home_activity.dart';
@@ -42,7 +42,7 @@ class RelayPanel extends StatelessWidget {
   }
 
   /// Quiet hours on or off with the saved times; a long press edits them.
-  Widget _quietAction(BuildContext context, DemoController state) {
+  Widget _quietTile(BuildContext context, DemoController state) {
     final settings = state.settings;
     final on = settings.quietEnabled;
     final times =
@@ -51,10 +51,11 @@ class RelayPanel extends StatelessWidget {
       toggled: on,
       label: 'Quiet hours, $times',
       excludeSemantics: true,
-      child: _QuickAction(
+      child: _ActionTile(
         key: const ValueKey('home-quiet-hours'),
         icon: on ? Icons.bedtime : Icons.bedtime_outlined,
-        label: on ? 'Quiet on' : 'Quiet hours',
+        label: 'Quiet hours',
+        detail: '${on ? 'On' : 'Off'} · $times',
         selected: on,
         onPressed: state.changingRelay
             ? null
@@ -131,8 +132,18 @@ class RelayPanel extends StatelessWidget {
         ? StatusLevel.idle
         : status.level;
     final paused = displayedRunning && state.settings.silenceReason == 'paused';
+    // Setup progress from what is really in place, not only the saved step.
+    final setupDone = [
+      state.setupStep > SetupStep.air ||
+          (state.paired == true && state.bluetoothPermission),
+      state.setupStep > SetupStep.notifications ||
+          (state.access && state.listenerConnected),
+      state.setupStep > SetupStep.apps,
+    ];
+    final started =
+        state.setupStep > SetupStep.welcome || setupDone.any((d) => d);
     final title = needsSetup
-        ? 'Finish setup'
+        ? (started ? 'Finish setup' : 'Set up Air Relay')
         : transition == RelayTransition.starting
         ? 'Notifications off'
         : transition == RelayTransition.stopping
@@ -164,7 +175,9 @@ class RelayPanel extends StatelessWidget {
       _ => 'Check setup',
     };
     final detail = needsSetup
-        ? 'Pick up where you left off.'
+        ? (started
+              ? '${setupDone.where((d) => !d).length} of 3 steps left'
+              : 'Three steps, about a minute.')
         : state.startWaitMessage != null
         ? state.startWaitMessage!
         : attention && !transitioning
@@ -176,84 +189,21 @@ class RelayPanel extends StatelessWidget {
         : state.relayRunning && state.settings.silenceReason == 'quiet_hours'
         ? 'Until ${formatMinute(context, state.settings.endMinute)}'
         : state.whatBuzzesSummary;
-    final style = StatusStyle.of(context, level);
     final warn =
         (level == StatusLevel.warning || level == StatusLevel.problem) &&
         !needsSetup;
     final issues = _issues(context, state);
-    return ListView(
-      key: const ValueKey('relay-scroll'),
-      controller: scrollController,
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-      children: [
-        // Is it working? One card: state, why or until when, and the Air.
-        Container(
-          key: const ValueKey('relay-status-card'),
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-          decoration: BoxDecoration(
-            color: Color.alphaBlend(
-              style.background.withValues(alpha: .35),
-              colors.surfaceContainerLow,
-            ),
-            borderRadius: BorderRadius.circular(24),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  StatusEmblem(
-                    key: const ValueKey('relay-emblem'),
-                    level: level,
-                    paused: paused,
-                    size: 56,
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          title,
-                          key: const ValueKey('relay-status'),
-                          style: Theme.of(context).textTheme.titleLarge
-                              ?.copyWith(
-                                fontWeight: FontWeight.w600,
-                                letterSpacing: -.3,
-                              ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          detail,
-                          key: const ValueKey('relay-status-detail'),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: warn
-                                ? style.foreground
-                                : colors.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              AirStatusStrip(controller: state),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-        if (needsSetup)
-          FilledButton(
+    // The switch belongs to a relay that can run; setup and fixes get a button.
+    final primaryButton = needsSetup
+        ? FilledButton(
             key: const ValueKey('guided-setup'),
             onPressed: enabled
                 ? () => _setup(context, state, initialStep: state.setupStep)
                 : null,
-            child: const Text('Continue setup'),
+            child: Text(started ? 'Continue setup' : 'Get started'),
           )
-        else if (needsFix && !state.relayRunning && !transitioning)
-          FilledButton(
+        : needsFix && !state.relayRunning && !transitioning
+        ? FilledButton(
             key: ValueKey(
               status.recovery == RelayRecovery.notifications
                   ? 'notification-access-settings'
@@ -264,23 +214,45 @@ class RelayPanel extends StatelessWidget {
                 : null,
             child: Text(recoveryLabel),
           )
-        else if (paused && !transitioning)
-          FilledButton.icon(
-            key: const ValueKey('resume-relay'),
-            onPressed: enabled ? () => perform(() => state.setPause(0)) : null,
-            icon: const Icon(Icons.play_arrow),
-            label: const Text('Resume'),
-          )
-        else
-          RelayToggleButton(
-            running: displayedRunning,
-            transition: transition,
-            onPressed: enabled
-                ? () => perform(
-                    displayedRunning ? state.stopRelay : state.startRelay,
-                  )
+        : null;
+    return ListView(
+      key: const ValueKey('relay-scroll'),
+      controller: scrollController,
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      children: [
+        // Is it working? The Air in its halo, what it does, and the switch.
+        _StatusHero(
+          level: level,
+          paused: paused,
+          title: title,
+          detail: detail,
+          warn: warn,
+          connected: state.airConnected,
+          trailing: primaryButton == null
+              ? RelaySwitch(
+                  running: displayedRunning,
+                  transition: transition,
+                  onPressed: enabled
+                      ? () => perform(
+                          displayedRunning ? state.stopRelay : state.startRelay,
+                        )
+                      : null,
+                )
+              : null,
+        ),
+        if (needsSetup) ...[
+          const SizedBox(height: 12),
+          _SetupChecklist(
+            done: setupDone,
+            onTap: enabled
+                ? (step) => _setup(context, state, initialStep: step)
                 : null,
           ),
+        ],
+        if (primaryButton != null) ...[
+          const SizedBox(height: 12),
+          primaryButton,
+        ],
         if (state.setupError != null)
           Padding(
             padding: const EdgeInsets.only(top: 12),
@@ -297,85 +269,87 @@ class RelayPanel extends StatelessWidget {
               child: Text(recoveryLabel),
             ),
           ),
-        // What can I do right now? Three equal actions.
-        if (!needsSetup) ...[
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: paused && !transitioning
-                    ? _QuickAction(
-                        key: const ValueKey('relay-toggle'),
-                        icon: Icons.stop,
-                        label: 'Stop',
-                        onPressed: enabled
-                            ? () {
-                                unawaited(HapticFeedback.selectionClick());
-                                perform(state.stopRelay);
-                              }
-                            : null,
-                      )
-                    : _pauseAction(
-                        context,
-                        state,
-                        enabled:
-                            displayedRunning &&
-                            !transitioning &&
-                            !state.changingRelay,
-                      ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _QuickAction(
-                  key: const ValueKey('home-find-my-air'),
-                  icon: Icons.radar,
-                  label: 'Find my Air',
-                  onPressed: state.initialized
-                      ? () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => FinderPage(controller: state),
-                          ),
-                        )
-                      : null,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(child: _quietAction(context, state)),
-            ],
-          ),
-        ],
         // Anything wrong? One card at a time, most important first.
         if (issues.isNotEmpty) ...[
-          const SizedBox(height: 16),
+          const SizedBox(height: 10),
           _IssueCard(issues: issues),
         ],
-        const SizedBox(height: 28),
-        // What happened?
-        HomeActivity(
-          controller: state,
-          exportReport: exportReport,
-          perform: perform,
-        ),
+        if (!needsSetup) ...[
+          const SizedBox(height: 10),
+          // At a glance: the Air's battery and today's buzzes.
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: _BatteryTile(controller: state)),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _TodayTile(
+                    controller: state,
+                    onTap: () => openActivityPage(
+                      context,
+                      controller: state,
+                      exportReport: exportReport,
+                      perform: perform,
+                      filter: ActivityKind.buzzed,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          // What can I do right now?
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: _quietTile(context, state)),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _ActionTile(
+                    key: const ValueKey('home-find-my-air'),
+                    icon: Icons.radar,
+                    label: 'Find my Air',
+                    detail: 'Ring it or follow the signal',
+                    onPressed: state.initialized
+                        ? () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => FinderPage(controller: state),
+                            ),
+                          )
+                        : null,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (paused && !transitioning) ...[
+            const SizedBox(height: 10),
+            _RowButton(
+              key: const ValueKey('resume-relay'),
+              icon: Icons.play_arrow,
+              label: 'Resume',
+              hint: detail,
+              filled: true,
+              onPressed: enabled
+                  ? () => perform(() => state.setPause(0))
+                  : null,
+            ),
+          ],
+        ],
+        // What happened? Nothing yet before setup, so no empty list.
+        if (!needsSetup || state.history.isNotEmpty) ...[
+          const SizedBox(height: 24),
+          HomeActivity(
+            controller: state,
+            exportReport: exportReport,
+            perform: perform,
+          ),
+        ],
       ],
     );
   }
-
-  Widget _pauseAction(
-    BuildContext context,
-    DemoController state, {
-    required bool enabled,
-  }) => PopupMenuButton<int>(
-    key: const ValueKey('pause-relay'),
-    tooltip: 'Pause notifications',
-    enabled: enabled,
-    onSelected: (minutes) => perform(() => state.setPause(minutes)),
-    itemBuilder: (_) => const [
-      PopupMenuItem(value: 15, child: Text('Pause for 15 minutes')),
-      PopupMenuItem(value: 60, child: Text('Pause for 1 hour')),
-      PopupMenuItem(value: -1, child: Text('Pause until I resume')),
-    ],
-    child: _QuickAction(icon: Icons.pause, label: 'Pause', enabled: enabled),
-  );
 
   /// Suggestions and problems, most important first. Each keeps its own key.
   List<Widget> _issues(BuildContext context, DemoController state) => [
@@ -443,85 +417,565 @@ class RelayPanel extends StatelessWidget {
   ];
 }
 
-/// One of Home's three actions: an icon over a short label, all the same size.
-class _QuickAction extends StatelessWidget {
-  const _QuickAction({
-    super.key,
-    required this.icon,
-    required this.label,
-    this.onPressed,
-    this.onLongPress,
-    this.enabled,
-    this.selected = false,
+/// Home's hero: the Air in its halo, the state in words, and the switch.
+class _StatusHero extends StatelessWidget {
+  const _StatusHero({
+    required this.level,
+    required this.paused,
+    required this.title,
+    required this.detail,
+    required this.warn,
+    required this.connected,
+    this.trailing,
   });
-  final IconData icon;
-  final String label;
-  final VoidCallback? onPressed;
-  final VoidCallback? onLongPress;
-
-  /// A switch that is on: tinted like the status card.
-  final bool selected;
-
-  /// Overrides [onPressed] for display only, when a parent handles the tap.
-  final bool? enabled;
+  final StatusLevel level;
+  final bool paused;
+  final String title;
+  final String detail;
+  final bool warn;
+  final bool? connected;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final active = enabled ?? onPressed != null;
-    final color = selected
-        ? colors.onPrimaryContainer
-        : active
-        ? colors.onSurface
-        : colors.onSurface.withValues(alpha: .38);
-    final iconColor = selected
-        ? colors.onPrimaryContainer
-        : active
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final style = StatusStyle.of(context, level);
+    final connectionColor = connected == true
         ? colors.primary
-        : color;
-    final content = Padding(
-      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+        : StatusStyle.warningForeground(theme.brightness);
+    return Container(
+      key: const ValueKey('relay-status-card'),
+      padding: const EdgeInsets.fromLTRB(12, 16, 12, 16),
+      decoration: BoxDecoration(
+        color: Color.alphaBlend(
+          style.background.withValues(alpha: .4),
+          colors.surfaceContainerLow,
+        ),
+        borderRadius: BorderRadius.circular(26),
+        border: Border.all(color: style.foreground.withValues(alpha: .22)),
+      ),
+      child: Row(
         children: [
-          SizedBox.square(
-            dimension: 22,
-            child: Icon(icon, size: 22, color: iconColor),
+          _Halo(level: level, paused: paused),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  key: const ValueKey('relay-status'),
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: -.3,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  detail,
+                  key: const ValueKey('relay-status-detail'),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: warn ? style.foreground : colors.onSurfaceVariant,
+                  ),
+                ),
+                if (connected != null) ...[
+                  const SizedBox(height: 6),
+                  Row(
+                    key: const ValueKey('air-connection'),
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          color: connectionColor,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        connected! ? 'Connected' : 'Not connected',
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: connectionColor,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
           ),
-          const SizedBox(height: 6),
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(
-              context,
-            ).textTheme.labelLarge?.copyWith(color: color),
+          if (trailing != null) ...[const SizedBox(width: 4), trailing!],
+        ],
+      ),
+    );
+  }
+}
+
+/// The status emblem inside two faint rings.
+class _Halo extends StatelessWidget {
+  const _Halo({required this.level, required this.paused});
+  final StatusLevel level;
+  final bool paused;
+
+  @override
+  Widget build(BuildContext context) {
+    final ring = StatusStyle.of(context, level).foreground;
+    BoxDecoration circle(double alpha) => BoxDecoration(
+      shape: BoxShape.circle,
+      border: Border.all(color: ring.withValues(alpha: alpha)),
+    );
+    return SizedBox.square(
+      dimension: 88,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Positioned.fill(child: DecoratedBox(decoration: circle(.12))),
+          Positioned.fill(
+            child: Padding(
+              padding: const EdgeInsets.all(8),
+              child: DecoratedBox(decoration: circle(.24)),
+            ),
+          ),
+          StatusEmblem(
+            key: const ValueKey('relay-emblem'),
+            level: level,
+            paused: paused,
+            size: 56,
           ),
         ],
       ),
     );
-    // The same surface as the Stop button above: one group of controls.
-    final background = selected
-        ? colors.primaryContainer
-        : active
-        ? colors.surfaceContainerHighest
-        : colors.onSurface.withValues(alpha: .06);
-    // Inside a PopupMenuButton the menu handles the tap.
-    if (onPressed == null && enabled != null) {
-      return Material(
-        color: background,
-        borderRadius: BorderRadius.circular(16),
-        child: content,
-      );
+  }
+}
+
+/// A rounded Home tile; tappable when [onTap] or [onLongPress] is set.
+class _Tile extends StatelessWidget {
+  const _Tile({
+    super.key,
+    required this.child,
+    this.color,
+    this.onTap,
+    this.onLongPress,
+  });
+  final Widget child;
+  final Color? color;
+  final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: color ?? Theme.of(context).colorScheme.surfaceContainerHigh,
+    borderRadius: BorderRadius.circular(22),
+    clipBehavior: Clip.antiAlias,
+    child: InkWell(
+      onTap: onTap,
+      onLongPress: onLongPress,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 104),
+        child: Padding(padding: const EdgeInsets.all(16), child: child),
+      ),
+    ),
+  );
+}
+
+/// The Air's last battery reading, with a bar; opens the battery details.
+class _BatteryTile extends StatelessWidget {
+  const _BatteryTile({required this.controller});
+  final DemoController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = controller;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final battery = state.battery;
+    final low = battery != null && battery.percent <= 20;
+    final accent = low ? colors.error : colors.primary;
+    final caption = state.batteryReading
+        ? 'Checking…'
+        : battery?.onCharger == true
+        ? 'On charger'
+        : state.batteryStale
+        ? AirStatusStrip.readingAge(state.batteryReadAt)
+        : state.batteryError != null && battery == null
+        ? 'Tap to retry'
+        : null;
+    return Semantics(
+      button: true,
+      label: battery == null
+          ? 'Air battery, no reading'
+          : 'Air battery ${battery.percent}%',
+      excludeSemantics: true,
+      child: _Tile(
+        key: const ValueKey('home-battery'),
+        onTap: () => AirStatusStrip.showDetails(context, state),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              'Air battery',
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              battery == null ? '–' : '${battery.percent}%',
+              style: theme.textTheme.headlineSmall?.copyWith(
+                fontWeight: FontWeight.w600,
+                color: low ? colors.error : null,
+              ),
+            ),
+            const SizedBox(height: 8),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(3),
+              child: LinearProgressIndicator(
+                value: battery == null ? 0 : battery.percent / 100,
+                minHeight: 6,
+                color: accent,
+                backgroundColor: colors.surfaceContainerHighest,
+              ),
+            ),
+            if (caption != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                caption,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Today's buzzes, with one bar per hour over the last twelve.
+class _TodayTile extends StatelessWidget {
+  const _TodayTile({required this.controller, required this.onTap});
+  final DemoController controller;
+  final VoidCallback onTap;
+
+  static const _hours = 12;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final now = DateTime.now();
+    final buzzes = [
+      for (final item in ActivityItem.fromHistory(controller))
+        if (item.kind == ActivityKind.buzzed &&
+            item.stage == 'verified' &&
+            item.at != null)
+          item.at!,
+    ];
+    final today = buzzes
+        .where(
+          (at) =>
+              at.year == now.year && at.month == now.month && at.day == now.day,
+        )
+        .length;
+    final perHour = List.filled(_hours, 0);
+    for (final at in buzzes) {
+      final ago = now.difference(at).inHours;
+      if (ago >= 0 && ago < _hours) perHour[_hours - 1 - ago]++;
     }
+    final peak = perHour.fold(1, (a, b) => a > b ? a : b);
+    return Semantics(
+      button: true,
+      label: '$today buzzes today',
+      excludeSemantics: true,
+      child: _Tile(
+        key: const ValueKey('home-today'),
+        onTap: onTap,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Expanded(
+                  child: Text(
+                    'Today',
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                Text(
+                  '$today',
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              today == 1 ? 'buzz' : 'buzzes',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 30,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  for (final (i, count) in perHour.indexed) ...[
+                    if (i > 0) const SizedBox(width: 3),
+                    Expanded(
+                      child: FractionallySizedBox(
+                        heightFactor: count == 0 ? .12 : .2 + .8 * count / peak,
+                        alignment: Alignment.bottomCenter,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: i == _hours - 1 && count > 0
+                                ? colors.primary
+                                : count > 0
+                                ? colors.primary.withValues(alpha: .45)
+                                : colors.surfaceContainerHighest,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// An icon over a label and a short detail; tinted when [selected].
+class _ActionTile extends StatelessWidget {
+  const _ActionTile({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.detail,
+    this.onPressed,
+    this.onLongPress,
+    this.selected = false,
+  });
+  final IconData icon;
+  final String label;
+  final String detail;
+  final VoidCallback? onPressed;
+  final VoidCallback? onLongPress;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final active = onPressed != null;
+    final foreground = selected
+        ? colors.onPrimaryContainer
+        : active
+        ? colors.onSurface
+        : colors.onSurface.withValues(alpha: .38);
+    return _Tile(
+      color: selected ? colors.primaryContainer : null,
+      onTap: onPressed,
+      onLongPress: onLongPress,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Icon(
+            icon,
+            size: 22,
+            color: selected || !active ? foreground : colors.primary,
+          ),
+          const SizedBox(height: 16),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: foreground,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                detail,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: selected
+                      ? foreground.withValues(alpha: .85)
+                      : colors.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Resume, full width, while notifications are paused.
+class _RowButton extends StatelessWidget {
+  const _RowButton({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.hint,
+    this.onPressed,
+    this.filled = false,
+  });
+  final IconData icon;
+  final String label;
+  final String hint;
+  final VoidCallback? onPressed;
+  final bool filled;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final active = onPressed != null;
+    final foreground = !active
+        ? colors.onSurface.withValues(alpha: .38)
+        : filled
+        ? colors.onPrimary
+        : colors.onSurface;
+    final content = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 52),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+        child: Row(
+          children: [
+            Icon(icon, size: 20, color: foreground),
+            const SizedBox(width: 12),
+            Text(
+              label,
+              style: theme.textTheme.titleSmall?.copyWith(color: foreground),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                hint,
+                textAlign: TextAlign.end,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: filled && active
+                      ? foreground.withValues(alpha: .85)
+                      : colors.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(18),
+      side: filled ? BorderSide.none : BorderSide(color: colors.outlineVariant),
+    );
+    final color = filled && active ? colors.primary : Colors.transparent;
     return Material(
-      color: background,
-      borderRadius: BorderRadius.circular(16),
+      color: color,
+      shape: shape,
       clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onPressed,
-        onLongPress: onLongPress,
-        child: content,
+      child: InkWell(onTap: onPressed, child: content),
+    );
+  }
+}
+
+/// What setup still needs, in order; each open step jumps straight there.
+class _SetupChecklist extends StatelessWidget {
+  const _SetupChecklist({required this.done, required this.onTap});
+  final List<bool> done;
+  final void Function(int step)? onTap;
+
+  static const _steps = [
+    (
+      SetupStep.air,
+      Icons.watch_outlined,
+      'Connect your Air',
+      'Checks it is paired in Google Health',
+    ),
+    (
+      SetupStep.notifications,
+      Icons.notifications_outlined,
+      'Allow notifications',
+      'So alerts can become a buzz',
+    ),
+    (
+      SetupStep.apps,
+      Icons.apps,
+      'Pick your apps',
+      'Only these can buzz your wrist',
+    ),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final next = done.indexWhere((d) => !d);
+    return Material(
+      key: const ValueKey('setup-checklist'),
+      color: colors.surfaceContainerHigh,
+      borderRadius: BorderRadius.circular(22),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          for (final (i, (step, icon, title, detail)) in _steps.indexed)
+            ListTile(
+              key: ValueKey('setup-checklist-$step'),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+              leading: CircleAvatar(
+                radius: 18,
+                backgroundColor: done[i]
+                    ? colors.primaryContainer
+                    : i == next
+                    ? colors.primary
+                    : colors.surfaceContainerHighest,
+                foregroundColor: done[i]
+                    ? colors.onPrimaryContainer
+                    : i == next
+                    ? colors.onPrimary
+                    : colors.onSurfaceVariant,
+                child: Icon(done[i] ? Icons.check : icon, size: 18),
+              ),
+              title: Text(
+                title,
+                style: TextStyle(
+                  fontWeight: i == next ? FontWeight.w600 : null,
+                  color: done[i] ? colors.onSurfaceVariant : null,
+                ),
+              ),
+              subtitle: done[i] ? const Text('Done') : Text(detail),
+              trailing: done[i] ? null : const Icon(Icons.chevron_right),
+              onTap: done[i] || onTap == null ? null : () => onTap!(step),
+            ),
+        ],
       ),
     );
   }
