@@ -1,0 +1,35 @@
+package dev.airpulse.fitbit_air
+
+/**
+ * A secure session that never started because the Air sent nothing back at
+ * all, not even the Gattlink reply it gives within a second.
+ *
+ * Observed (Pixel 7 Pro, Android 17): after a run of link-supervision
+ * timeouts, Android kept the Air "connected" while nothing reached either
+ * end, for Air Relay and Google Health alike, for over half an hour. A
+ * fresh GATT client rides the same stale link, so reconnecting did not help;
+ * switching Bluetooth off and on did. Android drops an LE link about a
+ * second after its last client lets go, so letting go for [RELEASE_MS]
+ * forces a new link (unless another app still holds it).
+ *
+ * When Google Health is the reason a handshake stalls, the Air does answer
+ * (its replies race ours), so a silent Air is reported as
+ * [AirCommandFailure.NO_REPLY]: nothing was sent, and it is safe to retry
+ * once the link is new.
+ */
+internal object AirLinkReset {
+    /** Long enough for Android to tear the link down after the last client. */
+    const val RELEASE_MS = 2_500L
+
+    /** The failure for a handshake that never completed, given what the Air sent back. */
+    fun handshakeFailure(packetsFromAir: Int): String =
+        if (packetsFromAir == 0) AirCommandFailure.NO_REPLY else "HANDSHAKE_TIMEOUT"
+
+    /** Whether the link has to be let go of completely, not just reconnected. */
+    fun needsRelease(code: String, packetsFromAir: Int): Boolean =
+        code == AirCommandFailure.NO_REPLY && packetsFromAir == 0
+
+    /** How long a new operation waits so it does not grab the link back mid-release. */
+    fun startDelay(nowMillis: Long, releasedUntilMillis: Long): Long =
+        (releasedUntilMillis - nowMillis).coerceIn(0, RELEASE_MS)
+}

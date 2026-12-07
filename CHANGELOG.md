@@ -18,6 +18,16 @@
 
 ### Package
 
+- **Recover from an Air that stops answering.** After a run of Bluetooth
+  connection timeouts, Android can keep the Air "connected" while nothing
+  gets through, for every app, until Bluetooth is switched off and on. A
+  secure session that gets no reply from the Air at all now fails with
+  `AIR_NO_REPLY` (nothing was sent, so `AirHapticDispatcher` retries it once)
+  instead of `HANDSHAKE_TIMEOUT`, skips the pointless Google Health handoff,
+  and lets go of the link for 2.5 s so Android drops it; the next command
+  connects afresh. A stall where the Air does answer is still
+  `HANDSHAKE_TIMEOUT`.
+
 - **Kotlin API for Android apps without Flutter** (`android/core`, see its
   README): `FitbitAir` with the same operations, typed results and error codes
   as the Dart package (`FitbitAirException.kind` included), plus a Kotlin
