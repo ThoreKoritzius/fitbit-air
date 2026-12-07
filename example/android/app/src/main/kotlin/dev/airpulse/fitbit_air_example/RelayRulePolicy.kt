@@ -12,7 +12,12 @@ internal enum class RelayPreset(val id: String, val intensity: Int? = null) {
 }
 
 internal data class RelayAppRule(val enabled: Boolean, val preset: RelayPreset? = null, val repeatSeconds: Int = 0) {
-    init { require(repeatSeconds in setOf(0, 30, 60, 300)) }
+    init { require(repeatSeconds in REPEAT_INTERVALS) }
+
+    companion object {
+        /** Repeat intervals the app offers, in seconds; 0 is off. */
+        val REPEAT_INTERVALS = setOf(0, 30, 60, 300)
+    }
 }
 /**
  * A WhatsApp chat the user saved. [kind] is "shortcut" (stable conversation ID) or

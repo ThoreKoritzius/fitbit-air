@@ -3,6 +3,7 @@ package dev.airpulse.fitbit_air_example
 import android.Manifest
 import android.bluetooth.BluetoothManager
 import android.content.pm.PackageManager
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -19,6 +20,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import io.flutter.FlutterInjector
 import io.flutter.embedding.engine.FlutterEngine
@@ -64,10 +66,35 @@ class CalendarRelayService : Service() {
     private val previewReplies = mutableMapOf<String, (RelayWorkerResult) -> Unit>()
     private val choices = mutableMapOf<String, RelayBurstChoice>()
     private val reminders = RelayReminders(
-        { delay, task -> val run = Runnable(task); handler.postDelayed(run, delay); { handler.removeCallbacks(run) } },
+        ::wakeAfter,
         CalendarNotificationListener.Companion::isActive,
         ::repeatNotification,
     )
+
+    /**
+     * Runs [task] on the relay thread after [delay], waking the phone for it: a Handler delay
+     * stops counting while the phone sleeps, which is when repeats matter. The listener alarm
+     * lives only as long as this process, like the reminders. Android 14 lets it be exact
+     * without the exact-alarm permission; Android 12 and 13 get an inexact one instead.
+     * Doze can still defer either until its next maintenance window.
+     */
+    private fun wakeAfter(delay: Long, task: () -> Unit): () -> Unit {
+        val alarms = getSystemService(AlarmManager::class.java)
+        val listener = AlarmManager.OnAlarmListener { task() }
+        val at = SystemClock.elapsedRealtime() + delay
+        val type = AlarmManager.ELAPSED_REALTIME_WAKEUP
+        val armed = alarms != null && runCatching {
+            if (Build.VERSION.SDK_INT >= 34 || Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()) {
+                alarms.setExact(type, at, REMINDER_ALARM, listener, handler)
+            } else {
+                alarms.set(type, at, REMINDER_ALARM, listener, handler)
+            }
+        }.isSuccess
+        if (armed) return { alarms!!.cancel(listener) }
+        val run = Runnable(task)
+        handler.postDelayed(run, delay)
+        return { handler.removeCallbacks(run) }
+    }
 
     private fun repeatNotification(reminder: RelayReminders.Reminder) {
         if (!ready || stopping) return
@@ -324,21 +351,24 @@ class CalendarRelayService : Service() {
         // A muted message leaves the summary's alert for the next message in the group.
         if (match == null) { record(nextId(), packageName, postedAt, "filtered", category = category); return }
         if (pairsWithSummary) groupAlerts.claim(groupKey!!)
-        val silence = config.silence.reason(now)
-        if (silence != null) { cancelWaiting(silence); record(nextId(), packageName, postedAt, silence, category = category); return }
-        if (phoneAwake(config.silence)) {
-            record(nextId(), packageName, postedAt, "phone_awake", match = match)
-            return
-        }
+        // Before quiet hours and the screen-off rule: a message that arrived while they kept the
+        // Air quiet still repeats once they end, as long as it is on the phone. Each repeat
+        // checks them again.
         val seconds = config.apps[packageName]?.repeatSeconds ?: 0
         if (seconds > 0) {
             val child = groupMessage?.first
             val reminderKey = if (summaryAlert == null) key else child?.key
             if (reminderKey != null) {
-                reminders.track(RelayReminders.Reminder(reminderKey, packageName) { settings ->
+                reminders.track(RelayReminders.Reminder(reminderKey, packageName, groupKey) { settings ->
                     if (child == null) resolve(settings) else settings.matchGroupMessage(packageName, child)
                 }, seconds)
             }
+        }
+        val silence = config.silence.reason(now)
+        if (silence != null) { cancelWaiting(silence); record(nextId(), packageName, postedAt, silence, category = category); return }
+        if (phoneAwake(config.silence)) {
+            record(nextId(), packageName, postedAt, "phone_awake", match = match)
+            return
         }
         submit(packageName, postedAt, match)
     }
@@ -684,6 +714,7 @@ class CalendarRelayService : Service() {
         private const val RING_GAP_MS = 800
         /** Phones ring for about 30–60 s; the ring also stops as soon as the call does. */
         private const val RING_MAX_MS = 45_000
+        private const val REMINDER_ALARM = "AirRelay:repeat"
         private var starting = false
         private var cancelStart = false
         val isRunning: Boolean get() = active != null || starting

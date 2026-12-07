@@ -75,6 +75,36 @@ class RelayRemindersTest {
         assertTrue(timers.isEmpty())
     }
 
+    @Test fun oneGroupBuzzesOncePerIntervalAndAnOlderMessageTakesOverWhenTheNewestIsDismissed() {
+        val visible = mutableSetOf("first", "second")
+        val grouped = RelayReminders(
+            { delay, task -> timers[task] = delay; { timers.remove(task); Unit } },
+            visible::contains, { deliveries += it.key },
+        )
+        fun inbox(key: String) = RelayReminders.Reminder(key, "app", "inbox") { it.match("app", emptySet()) }
+        grouped.track(inbox("first"), 30)
+        grouped.track(inbox("second"), 30)
+        fun tickAll() = timers.keys.toList().forEach { task -> timers.remove(task); task() }
+
+        tickAll()
+        assertEquals(listOf("second"), deliveries)
+        assertEquals(2, timers.size)
+
+        visible.remove("second") // Dismissed, before Android's removal callback.
+        tickAll()
+        assertEquals(listOf("second", "first"), deliveries)
+        assertEquals(1, timers.size)
+    }
+
+    @Test fun intervalChangeKeepsWhichMessageOfAGroupBuzzes() {
+        fun inbox(key: String) = RelayReminders.Reminder(key, "app", "inbox") { it.match("app", emptySet()) }
+        reminders.track(inbox("first"), 30)
+        reminders.track(inbox("second"), 30)
+        reminders.refresh(RelayRuleConfig(apps = mapOf("app" to RelayAppRule(true, repeatSeconds = 60))))
+        timers.keys.toList().forEach { task -> timers.remove(task); task() }
+        assertEquals(listOf("second"), deliveries)
+    }
+
     @Test fun activeRemindersAdoptNewIntervalAndStopWhenDisabled() {
         reminders.track(reminder("key"), 30)
         fun setInterval(seconds: Int) = reminders.refresh(RelayRuleConfig(

@@ -14,8 +14,11 @@ settings, sanitized reports, and the physical release checklist.
 Under **Rules → Apps**, tap an app and enable **Repeat until dismissed** to
 repeat its vibration approximately every 30 seconds, 1 minute, or 5 minutes
 while the relay runs. Repeats start with new alerts and stop when the phone
-clears the notification. Quiet hours, pause, and the screen-off rule apply.
-Android sleep and tracker availability can delay delivery.
+clears the notification. Quiet hours, pause, and the screen-off rule apply to
+each repeat, so an alert they kept quiet still repeats once they end. Messages
+in one notification group (such as an inbox) repeat together, once per
+interval. Repeats wake the phone; Doze and tracker availability can still delay
+delivery.
 
 Interactive Android demo for every operation currently supported by
 `fitbit_air`: paired-device detection, one-pulse toggling, persistent low/high

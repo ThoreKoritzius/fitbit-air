@@ -50,7 +50,9 @@ internal object RelayRuleStore {
             apps.keys().asSequence().associateWith { key ->
                 val value = apps.getJSONObject(key)
                 RelayAppRule(value.getBoolean("enabled"), if (value.isNull("preset")) null else RelayPreset.parse(value.getString("preset")),
-                    value.optInt("repeatSeconds", 0))
+                    // An interval this version does not offer (saved by a newer one) turns repeating
+                    // off rather than failing the whole config closed.
+                    value.optInt("repeatSeconds", 0).takeIf { it in RelayAppRule.REPEAT_INTERVALS } ?: 0)
             },
             if (version == 1) {
                 // Version 1 stored only presets here; labels came from the saved list.
