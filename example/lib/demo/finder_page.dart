@@ -226,10 +226,6 @@ class _FinderPageState extends State<FinderPage> with WidgetsBindingObserver {
                     ],
                   ),
                 ),
-                if (fresh && _history.length >= 2) ...[
-                  const SizedBox(height: 12),
-                  SignalHistory(values: _history),
-                ],
                 const SizedBox(height: 20),
                 Text(
                   fresh
@@ -342,6 +338,15 @@ class _FinderPageState extends State<FinderPage> with WidgetsBindingObserver {
               childrenPadding: const EdgeInsets.only(bottom: 8),
               expandedCrossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (_history.length >= 2) ...[
+                  Text(
+                    'Last readings',
+                    style: Theme.of(context).textTheme.labelMedium,
+                  ),
+                  const SizedBox(height: 4),
+                  SignalHistory(values: List.of(_history)),
+                  const SizedBox(height: 12),
+                ],
                 Text(
                   'Samples: $_samples · range: ${_minimum ?? '—'} to '
                   '${_maximum ?? '—'} dBm\n'

@@ -3,7 +3,8 @@
 ### Air Relay
 
 - **A calmer Find my Air.** One gauge with a single word (Hot, Warm, Cold,
-  Searching…), the reading and whether you are getting closer, and one hint.
+  Searching…), the reading and whether you are getting closer, and one hint;
+  the signal history moved into the diagnostics behind *?*.
   *Ring my Air* and *I found it* stay at the bottom; while ringing, a bar shows
   the time left. Help and signal diagnostics moved behind the *?* button. It
   fits on a normal phone without scrolling.
