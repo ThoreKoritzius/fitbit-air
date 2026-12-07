@@ -42,7 +42,7 @@ class KeywordsPage extends StatelessWidget {
         appBar: AppBar(title: const Text('Keywords')),
         body: ListView(
           key: const ValueKey('keywords-scroll'),
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
           children: [
             Text(
               'Choose how messages with certain words or emoji buzz.',

@@ -171,12 +171,12 @@ class RelayPanel extends StatelessWidget {
     return ListView(
       key: const ValueKey('relay-scroll'),
       controller: scrollController,
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
         // Is it working? One card: state, why or until when, and the Air.
         Container(
           key: const ValueKey('relay-status-card'),
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
           decoration: BoxDecoration(
             color: Color.alphaBlend(
               style.background.withValues(alpha: .35),
@@ -230,7 +230,7 @@ class RelayPanel extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 12),
         if (needsSetup)
           FilledButton(
             key: const ValueKey('guided-setup'),
@@ -286,7 +286,7 @@ class RelayPanel extends StatelessWidget {
           ),
         // What can I do right now? Three equal actions.
         if (!needsSetup) ...[
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
           Row(
             children: [
               Expanded(
@@ -336,7 +336,7 @@ class RelayPanel extends StatelessWidget {
           const SizedBox(height: 16),
           _IssueCard(issues: issues),
         ],
-        const SizedBox(height: 24),
+        const SizedBox(height: 28),
         // What happened?
         HomeActivity(
           controller: state,
@@ -453,8 +453,9 @@ class _QuickAction extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final active = enabled ?? onPressed != null;
     final color = active || busy
-        ? colors.onSecondaryContainer
+        ? colors.onSurface
         : colors.onSurface.withValues(alpha: .38);
+    final iconColor = active || busy ? colors.primary : color;
     final content = Padding(
       padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
       child: Column(
@@ -467,10 +468,10 @@ class _QuickAction extends StatelessWidget {
                     padding: const EdgeInsets.all(2),
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
-                      color: color,
+                      color: iconColor,
                     ),
                   )
-                : Icon(icon, size: 22, color: color),
+                : Icon(icon, size: 22, color: iconColor),
           ),
           const SizedBox(height: 6),
           Text(
@@ -484,20 +485,21 @@ class _QuickAction extends StatelessWidget {
         ],
       ),
     );
+    // The same surface as the Stop button above: one group of controls.
     final background = active || busy
-        ? colors.secondaryContainer.withValues(alpha: .6)
+        ? colors.surfaceContainerHighest
         : colors.onSurface.withValues(alpha: .06);
     // Inside a PopupMenuButton the menu handles the tap.
     if (onPressed == null && enabled != null) {
       return Material(
         color: background,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(16),
         child: content,
       );
     }
     return Material(
       color: background,
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(16),
       clipBehavior: Clip.antiAlias,
       child: InkWell(onTap: onPressed, child: content),
     );

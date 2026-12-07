@@ -192,26 +192,30 @@ class HomeActivity extends StatelessWidget {
                 ),
               ),
               if (items.isNotEmpty)
-                Wrap(
-                  key: const ValueKey('activity-tally'),
-                  spacing: 4,
-                  children: [
-                    _TallyChip(
-                      label: '$buzzed buzzed',
-                      onTap: () => _openAll(context, ActivityKind.buzzed),
-                    ),
-                    if (quiet > 0)
+                // The chips' own padding would pull the last one off the edge.
+                Transform.translate(
+                  offset: const Offset(6, 0),
+                  child: Wrap(
+                    key: const ValueKey('activity-tally'),
+                    spacing: 4,
+                    children: [
                       _TallyChip(
-                        label: '$quiet quiet',
-                        onTap: () => _openAll(context, ActivityKind.quiet),
+                        label: '$buzzed buzzed',
+                        onTap: () => _openAll(context, ActivityKind.buzzed),
                       ),
-                    if (problems > 0)
-                      _TallyChip(
-                        label: '$problems not sent',
-                        problem: true,
-                        onTap: () => _openAll(context, ActivityKind.problem),
-                      ),
-                  ],
+                      if (quiet > 0)
+                        _TallyChip(
+                          label: '$quiet quiet',
+                          onTap: () => _openAll(context, ActivityKind.quiet),
+                        ),
+                      if (problems > 0)
+                        _TallyChip(
+                          label: '$problems not sent',
+                          problem: true,
+                          onTap: () => _openAll(context, ActivityKind.problem),
+                        ),
+                    ],
+                  ),
                 ),
             ],
           ),
@@ -231,6 +235,12 @@ class HomeActivity extends StatelessWidget {
             alignment: Alignment.centerLeft,
             child: TextButton(
               key: const ValueKey('activity-details'),
+              // Text on the content edge, like the rows above it.
+              style: TextButton.styleFrom(
+                padding: EdgeInsets.zero,
+                minimumSize: const Size(0, 44),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
               onPressed: () => _openAll(context),
               child: const Text('See all activity'),
             ),
@@ -566,7 +576,7 @@ class _ActivityPageState extends State<ActivityPage> {
         ),
         body: ListView(
           key: const ValueKey('activity-scroll'),
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
           children: [
             Wrap(
               spacing: 8,

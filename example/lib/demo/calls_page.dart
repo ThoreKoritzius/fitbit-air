@@ -182,7 +182,7 @@ class CallsPage extends StatelessWidget {
         appBar: AppBar(title: const Text('Incoming calls')),
         body: ListView(
           key: const ValueKey('calls-scroll'),
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
           children: [
             Text(
               'Feel calls on your wrist: phone calls, and calls in apps you '

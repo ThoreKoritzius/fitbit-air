@@ -30,7 +30,7 @@ class RulesPanel extends StatelessWidget {
     return ListView(
       key: const ValueKey('rules-scroll'),
       controller: scrollController,
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
       children: [
         Text(
           'Rules',

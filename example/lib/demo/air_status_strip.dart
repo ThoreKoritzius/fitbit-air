@@ -26,7 +26,7 @@ class AirStatusStrip extends StatelessWidget {
         ? colors.error
         : colors.onSurfaceVariant;
     return Padding(
-      padding: const EdgeInsets.only(top: 8, left: 72),
+      padding: const EdgeInsets.only(top: 4, left: 72),
       child: Wrap(
         alignment: WrapAlignment.start,
         crossAxisAlignment: WrapCrossAlignment.center,
@@ -66,7 +66,13 @@ class AirStatusStrip extends StatelessWidget {
                 'Fitbit Air battery · ${readingAge(state.batteryReadAt)}${stale ? ' · Reading is out of date' : ''}${state.batteryPending ? ' · Updating' : ''}',
             child: TextButton.icon(
               key: const ValueKey('battery-status'),
-              style: TextButton.styleFrom(foregroundColor: color),
+              // Compact, so the card's bottom edge matches its top.
+              style: TextButton.styleFrom(
+                foregroundColor: color,
+                minimumSize: const Size(0, 40),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
               icon: SizedBox.square(
                 dimension: 20,
                 child: state.batteryReading

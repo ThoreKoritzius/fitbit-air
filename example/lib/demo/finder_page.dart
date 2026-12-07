@@ -168,7 +168,7 @@ class _FinderPageState extends State<FinderPage> with WidgetsBindingObserver {
     return Scaffold(
       appBar: AppBar(title: const Text('Find my Air')),
       body: ListView(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
           Row(
             children: [

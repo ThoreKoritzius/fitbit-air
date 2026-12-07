@@ -49,7 +49,7 @@ class _AppsPageState extends State<AppsPage> {
         appBar: AppBar(title: const Text('Apps')),
         body: ListView(
           key: const ValueKey('apps-scroll'),
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
           children: [
             Text(
               'Turn on the apps that should buzz your Air. Tap an app to give it its own vibration.',
