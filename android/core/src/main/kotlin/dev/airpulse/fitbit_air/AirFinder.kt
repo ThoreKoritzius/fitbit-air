@@ -23,12 +23,22 @@ internal class AirFinder(
     private var nextAttempt = 0L
     private var lastReading = 0L
     private var smoothed: Double? = null
+    /** Drops the connection while the Air's link is being released, then searches again. */
+    private val releaseListener = AirLinkRelease.Listener { address, untilMillis ->
+        handler.post {
+            if (closed || address != device.address) return@post
+            reset()
+            nextAttempt = maxOf(nextAttempt, untilMillis)
+            emit("searching")
+        }
+    }
     private val tick = object : Runnable {
         override fun run() {
             if (closed) return
             try {
                 val now = SystemClock.elapsedRealtime()
-                if (gatt == null && now >= nextAttempt) connect()
+                if (gatt == null && now >= nextAttempt &&
+                    AirLinkRelease.remaining(device.address, now) == 0L) connect()
                 else if (gatt != null && ((!connected && now - connectingAt > 20000) ||
                     (requestedAt != 0L && now - requestedAt > 5000))) {
                     reset()
@@ -84,6 +94,7 @@ internal class AirFinder(
         }
     }
     fun start() {
+        AirLinkRelease.addListener(releaseListener)
         emit("searching")
         handler.post(tick)
     }
@@ -112,6 +123,7 @@ internal class AirFinder(
     }
     fun close() {
         closed = true
+        AirLinkRelease.removeListener(releaseListener)
         handler.removeCallbacks(tick)
         reset()
     }

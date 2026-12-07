@@ -1321,7 +1321,7 @@ class DemoController extends ChangeNotifier {
     'HANDSHAKE_TIMEOUT' =>
       'The Air did not accept a secure session, probably because Google Health was using it. No vibration was sent; try again shortly.',
     'AIR_NO_REPLY' =>
-      'Your Air didn’t answer in time. No vibration was sent; keep it near the phone and try again.',
+      'Your Air didn’t answer, so no vibration was sent. Keep it near the phone and try again in a few seconds. If this keeps happening, turn Bluetooth off and on.',
     'HAPTIC_UNCONFIRMED' =>
       'Your Air stopped answering partway. It may have vibrated; keep it near the phone before trying again.',
     'CANNOT_CANCEL_WRITE' =>

@@ -18,6 +18,29 @@
 
 ### Package
 
+- **Recover from an Air that stops answering.** After a run of Bluetooth
+  connection timeouts, Android can keep the Air "connected" while nothing
+  gets through, for every app, until Bluetooth is switched off and on. A
+  secure session that gets no reply from the Air at all now fails with
+  `AIR_NO_REPLY` (nothing was sent, so `AirHapticDispatcher` retries it once)
+  instead of `HANDSHAKE_TIMEOUT`, skips the pointless Google Health handoff,
+  and lets go of the link for 2.5 s so Android drops it; the next command
+  connects afresh. A stall where the Air does answer is still
+  `HANDSHAKE_TIMEOUT`. When the warm link was already abandoned for silence
+  and the fresh connection hears nothing in the same 2 s window, the command
+  gives up at once instead of waiting out two more 6 s handshake attempts, so
+  a failure takes about 4.5 s instead of 14 s.
+  The release covers the whole app process: every `FitbitAirClient` (one per
+  Flutter engine), its warm link (watchdog and `keepLinkWarm` included) and
+  the finder wait until it ends, and an operation started meanwhile waits too
+  and counts as busy, so a scan or another command cannot overtake it.
+  `stopRing()` answers a ring that is still waiting with zero pulses, like a
+  ring stopped before its first pulse, so it never rings; cancelling or
+  closing fails a waiting operation with `CANCELLED`, and unsubscribing a
+  stream drops its own waiting start. The opt-in channel-activity and device-event streams end
+  with the new `LINK_RESET` error (temporary; listen again) when a release
+  begins.
+
 - **Kotlin API for Android apps without Flutter** (`android/core`, see its
   README): `FitbitAir` with the same operations, typed results and error codes
   as the Dart package (`FitbitAirException.kind` included), plus a Kotlin

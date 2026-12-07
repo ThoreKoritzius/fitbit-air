@@ -221,7 +221,7 @@ try {
     case 'BLUETOOTH_PERMISSION': // Nearby devices permission denied.
     case 'BUSY': // Another command is still running.
     case 'HANDSHAKE_TIMEOUT': // Google Health held the Air; try again shortly.
-    case 'AIR_NO_REPLY': // The Air didn't answer; nothing was sent.
+    case 'AIR_NO_REPLY': // The Air didn't answer (not even to start a session); nothing was sent.
     case 'HAPTIC_UNCONFIRMED': // No reply after sending; it may have pulsed.
     default:
       print(error.message);
@@ -260,7 +260,8 @@ For alerts from push messages or other apps, queue commands through
 serializes commands and drops duplicates and expired ones. It retries only a
 failure that guarantees nothing reached the Air, once, after 3 s:
 `HANDSHAKE_TIMEOUT` (the secure session never started) or `AIR_NO_REPLY` (the
-read before any change went unanswered). A lost or ambiguous result, such as
+Air sent nothing back, either to start a session or to the read before any
+change). A lost or ambiguous result, such as
 `HAPTIC_UNCONFIRMED`, is never retried. Use `AirHapticCommand.fromEventKey` to derive a stable ID from
 your source and message ID, even when the message ID exceeds 128 characters.
 
