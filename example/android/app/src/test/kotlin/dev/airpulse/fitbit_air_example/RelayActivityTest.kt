@@ -14,8 +14,10 @@ class RelayActivityTest {
 
     @Test fun historyOnlyExposesMetadataFields() {
         val value = RelayActivity("command-1", "com.whatsapp", "verified", 100, 20).toMap()
-        assertEquals(setOf("commandId", "sourcePackage", "stage", "atMillis", "latencyMillis", "errorCode", "preset", "tone"), value.keys)
+        assertEquals(setOf("commandId", "sourcePackage", "stage", "atMillis", "latencyMillis", "errorCode", "preset", "tone", "call"), value.keys)
         assertEquals(20L, value["latencyMillis"])
+        // Whether it was a call is a yes or no: never who called.
+        assertEquals(false, value["call"])
     }
 
     @Test fun protocolCompletionIsExplicitAndUnknownRepliesFailClosed() {

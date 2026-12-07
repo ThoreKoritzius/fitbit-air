@@ -1,4 +1,4 @@
-import 'package:fitbit_air_example/demo/air_status_strip.dart';
+import 'package:fitbit_air_example/demo/finder_page.dart';
 import 'package:fitbit_air_example/demo/app_theme.dart';
 import 'package:fitbit_air_example/demo/demo_controller.dart';
 import 'package:fitbit_air_example/demo/proximity_gauge.dart';
@@ -7,9 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('Home finder shortcut opens the live finder and help', (
-    tester,
-  ) async {
+  testWidgets('the finder shows the live gauge, ring and help', (tester) async {
     final controller = DemoController()..initialized = true;
     addTearDown(controller.dispose);
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -25,21 +23,18 @@ void main() {
           ),
     );
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: AirStatusStrip(controller: controller)),
-      ),
+      MaterialApp(home: FinderPage(controller: controller)),
     );
-    await tester.tap(find.byKey(const ValueKey('home-find-my-air')));
-    await tester.pumpAndSettle();
+    await tester.pump();
     expect(find.byType(ProximityGauge), findsOneWidget);
     expect(find.text('Searching for your Air…'), findsOneWidget);
     await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('finder-vibrate')),
+      find.byKey(const ValueKey('finder-ring')),
       200,
     );
     expect(
       tester
-          .widget<FilledButton>(find.byKey(const ValueKey('finder-vibrate')))
+          .widget<FilledButton>(find.byKey(const ValueKey('finder-ring')))
           .onPressed,
       isNull,
     );

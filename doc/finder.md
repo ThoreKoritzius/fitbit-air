@@ -60,7 +60,10 @@ updates; `adb install -r` fails safely if signatures differ.
 - Take the Air out of range for over 20 seconds; confirm searching and recovery.
 - Leave the finder and reopen it; background/foreground the app.
 - Start the relay, open the finder, and receive a selected notification.
-- Use Vibrate my Air and physically confirm both pulses and continued Health sync.
+- Use Ring my Air (strong pulses about once a second, at most 30 seconds; Stop
+  ringing or I found it ends it) and physically confirm the pulses and continued
+  Health sync afterwards. While the relay runs, the ring goes through the relay
+  outside its alert queue; quiet hours and pause do not apply to it.
 
 Results depend strongly on phone orientation, walls, people and radio conditions.
 A signal gauge is an aid to searching, not a reliable distance or compass.

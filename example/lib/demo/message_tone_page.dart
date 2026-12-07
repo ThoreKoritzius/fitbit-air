@@ -70,7 +70,7 @@ class MessageTonePage extends StatelessWidget {
         appBar: AppBar(title: const Text('Message tone')),
         body: ListView(
           key: const ValueKey('message-tone-scroll'),
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
           children: [
             Card(
               child: SwitchListTile(

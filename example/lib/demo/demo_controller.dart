@@ -473,6 +473,28 @@ class DemoController extends ChangeNotifier {
     return '$count ${count == 1 ? 'app' : 'apps'} selected';
   }
 
+  /// What can buzz, for Home's status card, in one line: "For WhatsApp and
+  /// calls", "For WhatsApp, Gmail and calls", "For 4 apps", "For calls".
+  String get whatBuzzesSummary {
+    final names = [
+      for (final app in apps)
+        if (selectedApps.contains(app['packageName'])) app['label']! as String,
+    ];
+    final count = apps.isEmpty ? selectedApps.length : names.length;
+    final parts = [
+      if (count > 0 && count <= 2 && names.length == count) ...names,
+      if (count > 2 || (count > 0 && names.length != count))
+        '$count ${count == 1 ? 'app' : 'apps'}',
+      if (settings.callAlertsEnabled) 'calls',
+    ];
+    return switch (parts.length) {
+      0 => 'Nothing chosen yet',
+      1 => 'For ${parts.single}',
+      _ =>
+        'For ${parts.sublist(0, parts.length - 1).join(', ')} and ${parts.last}',
+    };
+  }
+
   bool get busy => _activeTrial != null;
   String? get operationId => _activeTrial?['operation'] as String?;
   bool get controlsBlocked =>
@@ -932,6 +954,60 @@ class DemoController extends ChangeNotifier {
       await runAction(id);
     }
   }
+
+  /// Find my Air is ringing the Air.
+  bool findRinging = false;
+
+  /// Find my Air: strong pulses about once a second until [stopFindRing] or
+  /// 30 seconds. Through the relay when it holds the Air, otherwise directly.
+  /// Only ever started by the user.
+  Future<void> ringToFind() async {
+    if (findRinging) return;
+    if (busy || changingRelay || previewing || batteryReading) {
+      throw StateError('Wait for the current operation.');
+    }
+    findRinging = true;
+    _changed();
+    try {
+      if (relayRunning) {
+        if (!relayReady || relayStopping) {
+          throw StateError('Wait until the relay is ready.');
+        }
+        await channel.invokeMethod<void>('findRing');
+      } else {
+        actions['find-ring'] = DemoAction(() async {
+          final result = await FitbitAir.ring(
+            intensity: HapticIntensity.high,
+            gap: const Duration(milliseconds: 800),
+            maximum: findRingLength,
+          );
+          if (result.pulses == 0) {
+            throw const FitbitAirException(
+              'AIR_NO_REPLY',
+              'The ring did not reach your Air.',
+            );
+          }
+        });
+        await runAction('find-ring');
+      }
+    } finally {
+      findRinging = false;
+      _changed();
+    }
+  }
+
+  /// Ends a Find my Air ring; nothing happens when none runs.
+  Future<void> stopFindRing() async {
+    if (!findRinging) return;
+    if (relayRunning) {
+      await channel.invokeMethod<void>('stopFindRing');
+    } else {
+      await FitbitAir.stopRing().catchError((Object _) {});
+    }
+  }
+
+  /// How long Find my Air rings at most; matches the relay's limit.
+  static const findRingLength = Duration(seconds: 30);
 
   void recordWristObservation(AirWristPresenceEvent observation) {
     lastWristObservation = observation;

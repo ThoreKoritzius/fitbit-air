@@ -19,7 +19,7 @@ and the `fitbit_air` Flutter package it is built on.
 
 | Access | Why | What is kept |
 |---|---|---|
-| Notifications from all apps (Android notification access) | To match notifications against your rules and decide whether to vibrate your Air | Nothing from the content. A short local history keeps the app's package name, time, result, chosen vibration and, if you use **Message tone** or **Keywords**, the category (urgent, negative, neutral or keyword). |
+| Notifications from all apps (Android notification access) | To match notifications against your rules and decide whether to vibrate your Air | Nothing from the content. A short local history keeps the app's package name, time, result, chosen vibration, whether it was a call (never who called) and, if you use **Message tone** or **Keywords**, the category (urgent, negative, neutral or keyword). |
 | Message text (only with **Message tone** on or **Keywords** added) | Checked on the phone, in memory, to choose a vibration | Only the category above; the text is discarded immediately |
 | Chat names in your chat apps (only if you save chats) | To give the chats you pick their own vibration, or to buzz only for them | The chat names and identifiers you save |
 | Phone calls (optional Phone permission, asked when you turn on **Incoming calls**) | To ring your Air while a phone call rings and stop when it is answered or ends | Nothing. Only whether a call is ringing is read; never the number, contact or call log |

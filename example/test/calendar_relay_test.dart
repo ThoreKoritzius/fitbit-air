@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:fitbit_air/fitbit_air.dart';
 import 'package:fitbit_air_example/build_flavor.dart';
 import 'package:fitbit_air_example/demo/demo_controller.dart';
 import 'package:fitbit_air_example/demo/relay_settings.dart';
@@ -19,6 +20,8 @@ void main() {
   var failStart = false;
   Completer<void>? startAcknowledgement;
   Completer<void>? tapAcknowledgement;
+  Completer<void>? ringAcknowledgement;
+  Object? lastRingArguments;
   var setupCompleted = true;
   var setupStep = 0;
   var controlsAllowed = true;
@@ -277,6 +280,12 @@ void main() {
               return null;
             case 'previewPreset':
               return null;
+            case 'findRing':
+              await ringAcknowledgement?.future;
+              return null;
+            case 'stopFindRing':
+              ringAcknowledgement?.complete();
+              return null;
             case 'setPulseStyle':
               pulseStyle = (call.arguments as Map)['style'] as String;
               return null;
@@ -326,6 +335,15 @@ void main() {
           if (call.method == 'vibrate') {
             return {'originalIntensity': 2, 'restored': true, 'verified': true};
           }
+          if (call.method == 'ring') {
+            lastRingArguments = call.arguments;
+            await ringAcknowledgement?.future;
+            return {'pulses': 4, 'restored': true};
+          }
+          if (call.method == 'stopRing') {
+            ringAcknowledgement?.complete();
+            return null;
+          }
           if (call.method == 'tap') {
             await tapAcknowledgement?.future;
             lastTapArguments = call.arguments;
@@ -363,7 +381,11 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> tap(WidgetTester tester, String key) async {
+  Future<void> tap(
+    WidgetTester tester,
+    String key, {
+    bool settle = true,
+  }) async {
     if (key == 'nav-lab') {
       await tester.tap(find.byKey(const ValueKey('nav-device')));
       await tester.pumpAndSettle();
@@ -400,7 +422,8 @@ void main() {
     await tester.ensureVisible(target);
     await tester.pumpAndSettle();
     await tester.tap(target);
-    await tester.pumpAndSettle();
+    // A spinner never settles: while a test buzz waits, just pump once.
+    settle ? await tester.pumpAndSettle() : await tester.pump();
   }
 
   /// Scrolls [finder] into view on the top page; long pages build lazily.
@@ -687,6 +710,7 @@ void main() {
     );
     await tap(tester, 'setup-app-com.whatsapp');
     expect(controller.selectedAppsSummary, '1 app selected');
+    expect(controller.whatBuzzesSummary, 'For WhatsApp');
     await tap(tester, 'setup-next');
     expect(find.text('You’re all set'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
@@ -766,9 +790,12 @@ void main() {
       access = true;
       tapAcknowledgement = Completer<void>();
       await mount(tester);
-      await tester.tap(find.byKey(const ValueKey('test-vibration')));
-      await tester.pump();
+      // Try it lives on the Device tab; Start is on Home.
+      await tap(tester, 'nav-device');
+      await tap(tester, 'test-vibration', settle: false);
       expect(find.text('Sending…'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('nav-relay')));
+      await tester.pump();
       final toggle = find.byKey(const ValueKey('relay-toggle'));
       expect(tester.widget<FilledButton>(toggle).onPressed, isNotNull);
       await tester.tap(toggle);
@@ -987,6 +1014,7 @@ void main() {
       access = true;
       running = true;
       await mount(tester);
+      await tap(tester, 'nav-device');
       await tap(tester, 'test-vibration');
       expect(calls, contains('previewPreset'));
       expect(calls, isNot(contains('vibrate')));
@@ -1000,6 +1028,7 @@ void main() {
   ) async {
     access = true;
     await mount(tester);
+    await tap(tester, 'nav-device');
     await tap(tester, 'test-vibration');
     expect(calls, contains('tap'));
     expect(calls, isNot(contains('vibrate')));
@@ -1047,6 +1076,167 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets(
+    'Home shows the status, three actions, issues and today\'s activity',
+    (tester) async {
+      access = true;
+      running = true;
+      pausesOptimizedApps = true;
+      batteryUnrestricted = false;
+      rules.addAll({'callAlertsSupported': true, 'callAlertsEnabled': true});
+      final now = DateTime.now().millisecondsSinceEpoch;
+      history = [
+        {
+          'commandId': 'sent',
+          'sourcePackage': 'com.whatsapp',
+          'stage': 'verified',
+          'atMillis': now - 1000,
+          'preset': 'double',
+          'tone': 'keyword',
+        },
+        {
+          'commandId': 'ringing',
+          'sourcePackage': 'com.google.android.dialer',
+          'stage': 'verified',
+          'atMillis': now - 2000,
+          'call': true,
+        },
+        {
+          'commandId': 'night',
+          'sourcePackage': 'com.whatsapp',
+          'stage': 'quiet_hours',
+          'atMillis': now - 3000,
+        },
+        {
+          'commandId': 'lost',
+          'sourcePackage': 'com.whatsapp',
+          'stage': 'failed',
+          'atMillis': now - 4000,
+          'errorCode': 'TIMEOUT',
+        },
+        {
+          'commandId': 'step',
+          'sourcePackage': 'com.whatsapp',
+          'stage': 'queued',
+          'atMillis': now - 5000,
+        },
+      ];
+      await mount(tester);
+      expect(find.byKey(const ValueKey('relay-status-card')), findsOneWidget);
+      // What can buzz, calls included, in one line.
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('relay-status-card')),
+          matching: find.textContaining(' and calls'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('relay-toggle')), findsOneWidget);
+      for (final key in [
+        'pause-relay',
+        'home-find-my-air',
+        'home-quiet-hours',
+      ]) {
+        expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
+      }
+      // Battery and phone access both apply: the first shows, the other waits.
+      expect(find.byKey(const ValueKey('battery-restricted')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('phone-access-suggestion')),
+        findsNothing,
+      );
+      await tap(tester, 'home-issues-more');
+      expect(
+        find.byKey(const ValueKey('phone-access-suggestion')),
+        findsOneWidget,
+      );
+      // Plain words; steps on the way never show; a call says it rang.
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('activity-tally')),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('2 buzzed'), findsOneWidget);
+      expect(find.text('1 quiet'), findsOneWidget);
+      expect(find.text('1 not sent'), findsOneWidget);
+      expect(find.text('Buzzed · Two pulses · Keyword'), findsOneWidget);
+      expect(find.text('Rang'), findsOneWidget);
+      expect(find.text('Kept quiet · Quiet hours'), findsOneWidget);
+      expect(find.byKey(const ValueKey('activity-step-queued')), findsNothing);
+      // Everything else, with filters and the diagnostics.
+      await tap(tester, 'activity-details');
+      expect(find.text('Activity'), findsOneWidget);
+      await tap(tester, 'activity-filter-problem');
+      expect(
+        find.byKey(const ValueKey('activity-lost-failed')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('activity-sent-verified')),
+        findsNothing,
+      );
+      await tap(tester, 'activity-menu');
+      expect(find.text('Copy diagnostic report'), findsOneWidget);
+      expect(find.text('Clear history'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('Home toggles quiet hours with the saved times', (tester) async {
+    access = true;
+    running = true;
+    rules.addAll({'startMinute': 1380, 'endMinute': 360});
+    await mount(tester);
+    await tap(tester, 'home-quiet-hours');
+    expect(rules['quietEnabled'], isTrue);
+    expect(rules['startMinute'], 1380);
+    expect(rules['endMinute'], 360);
+    expect(find.textContaining('Quiet hours on'), findsOneWidget);
+    expect(find.text('Quiet on'), findsOneWidget);
+    await tap(tester, 'home-quiet-hours');
+    expect(rules['quietEnabled'], isFalse);
+    // A long press opens the times.
+    await tester.longPress(find.byKey(const ValueKey('home-quiet-hours')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('save-quiet-hours')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  test(
+    'Find my Air rings strongly for 30 seconds and stops on request',
+    () async {
+      await controller.refresh(force: true);
+      ringAcknowledgement = Completer<void>();
+      final ring = controller.ringToFind();
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.findRinging, isTrue);
+      final args = Map<Object?, Object?>.from(lastRingArguments! as Map);
+      expect(args['intensity'], HapticIntensity.high.wireValue);
+      expect(args['maxMillis'], 30000);
+      expect(args['gapMillis'], 800);
+      await controller.stopFindRing();
+      await ring;
+      expect(calls, contains('stopRing'));
+      expect(controller.findRinging, isFalse);
+      ringAcknowledgement = null;
+    },
+  );
+
+  test('Find my Air rings through the relay while it holds the Air', () async {
+    access = true;
+    running = true;
+    await controller.refresh(force: true);
+    ringAcknowledgement = Completer<void>();
+    final ring = controller.ringToFind();
+    await Future<void>.delayed(Duration.zero);
+    expect(calls, contains('findRing'));
+    expect(calls, isNot(contains('ring')));
+    await controller.stopFindRing();
+    await ring;
+    expect(calls, contains('stopFindRing'));
+    ringAcknowledgement = null;
+  });
+
   testWidgets('history distinguishes verification and uncertain failure', (
     tester,
   ) async {
@@ -1083,7 +1273,7 @@ void main() {
     expect(
       find.descendant(
         of: target,
-        matching: find.textContaining('Sent · Two pulses · Urgent'),
+        matching: find.textContaining('Buzzed · Two pulses · Urgent tone'),
       ),
       findsOneWidget,
     );

@@ -1,4 +1,4 @@
-import 'package:fitbit_air_example/demo/relay_panel.dart';
+import 'package:fitbit_air_example/demo/home_activity.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

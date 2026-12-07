@@ -170,7 +170,7 @@ class _ChatsPage extends StatelessWidget {
         appBar: AppBar(title: const Text('Chats')),
         body: ListView(
           key: const ValueKey('chats-scroll'),
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
           children: [
             Text(
               'Give people and groups their own vibration, or mute them. '

@@ -35,7 +35,6 @@ void main() {
             body: RelayPanel(
               controller: controller,
               perform: (_) {},
-              testVibration: () {},
               exportReport: () {},
             ),
           ),
@@ -44,7 +43,7 @@ void main() {
       final start = find.byKey(const ValueKey('relay-toggle'));
       expect(start.hitTestable(), findsOneWidget);
       expect(
-        find.byKey(const ValueKey('test-vibration')).hitTestable(),
+        find.byKey(const ValueKey('home-quiet-hours')).hitTestable(),
         findsOneWidget,
       );
       expect(tester.takeException(), isNull);

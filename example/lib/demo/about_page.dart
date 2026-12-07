@@ -40,7 +40,7 @@ class AboutPage extends StatelessWidget {
       appBar: AppBar(title: const Text('About')),
       body: ListView(
         key: const ValueKey('about-scroll'),
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
         children: [
           Center(
             child: Column(

@@ -13,6 +13,9 @@ ThemeData airRelayTheme(Brightness brightness) {
         : const Color(0xff101917),
     appBarTheme: AppBarTheme(
       centerTitle: false,
+      // An icon button's glyph sits 12 dp inside it: 4 more puts it on the
+      // 16 dp edge the title and every page's content use.
+      actionsPadding: const EdgeInsets.only(right: 4),
       backgroundColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
       titleTextStyle: TextStyle(

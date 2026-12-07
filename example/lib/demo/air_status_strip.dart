@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'demo_controller.dart';
 import 'status_style.dart';
-import 'finder_page.dart';
 
 /// Cached observations, clearly separate from the relay's on/off state.
 class AirStatusStrip extends StatelessWidget {
@@ -27,9 +26,9 @@ class AirStatusStrip extends StatelessWidget {
         ? colors.error
         : colors.onSurfaceVariant;
     return Padding(
-      padding: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.only(top: 4, left: 72),
       child: Wrap(
-        alignment: WrapAlignment.center,
+        alignment: WrapAlignment.start,
         crossAxisAlignment: WrapCrossAlignment.center,
         spacing: 12,
         children: [
@@ -67,7 +66,13 @@ class AirStatusStrip extends StatelessWidget {
                 'Fitbit Air battery · ${readingAge(state.batteryReadAt)}${stale ? ' · Reading is out of date' : ''}${state.batteryPending ? ' · Updating' : ''}',
             child: TextButton.icon(
               key: const ValueKey('battery-status'),
-              style: TextButton.styleFrom(foregroundColor: color),
+              // Compact, so the card's bottom edge matches its top.
+              style: TextButton.styleFrom(
+                foregroundColor: color,
+                minimumSize: const Size(0, 40),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
               icon: SizedBox.square(
                 dimension: 20,
                 child: state.batteryReading
@@ -131,18 +136,6 @@ class AirStatusStrip extends StatelessWidget {
               ),
               onPressed: () => showDetails(context, state),
             ),
-          ),
-          TextButton.icon(
-            key: const ValueKey('home-find-my-air'),
-            onPressed: state.initialized
-                ? () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => FinderPage(controller: state),
-                    ),
-                  )
-                : null,
-            icon: const Icon(Icons.radar, size: 18),
-            label: const Text('Find my Air'),
           ),
         ],
       ),

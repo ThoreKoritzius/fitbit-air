@@ -260,6 +260,17 @@ class MainActivity : FlutterActivity() {
                                     else result.error(outcome.errorCode ?: "PREVIEW_FAILED", "Vibration was not verified.", null)
                                 }
                         }
+                        "findRing" -> {
+                            checkNotNull(CalendarRelayService.active) { "Start the relay first." }
+                                .findRing { outcome ->
+                                    if (outcome.stage == "verified") result.success(null)
+                                    else result.error(outcome.errorCode ?: "RING_FAILED", "The ring did not reach your Air.", null)
+                                }
+                        }
+                        "stopFindRing" -> {
+                            CalendarRelayService.active?.stopFindRing()
+                            result.success(null)
+                        }
                         "testPulse" -> {
                             checkNotNull(CalendarRelayService.active) { "Start the relay first." }.testPulse(call.argument<String>("preset"))
                             result.success(null)

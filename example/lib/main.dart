@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'build_flavor.dart';
+import 'demo/test_vibration_button.dart';
 import 'demo/demo_controller.dart';
 import 'demo/about_page.dart';
 import 'demo/app_theme.dart';
@@ -959,6 +960,13 @@ class _DemoPageState extends State<DemoPage> with WidgetsBindingObserver {
       firmware: _deviceInfo?.firmware ?? _controller.firmware,
     ),
     const SizedBox(height: 12),
+    // Moved here from Home: a check of the Air, not an everyday action.
+    TestVibrationButton(
+      controller: _controller,
+      feedback: _testFeedback,
+      onPressed: _testVibration,
+    ),
+    const SizedBox(height: 12),
     ListTile(
       key: const ValueKey('review-setup'),
       contentPadding: EdgeInsets.zero,
@@ -1285,9 +1293,6 @@ class _DemoPageState extends State<DemoPage> with WidgetsBindingObserver {
                               controller: _controller,
                               scrollController: _homeScrollController,
                               perform: (action) => _ui(action),
-                              // Matches what the relay sends for the selected style.
-                              testVibration: _testVibration,
-                              testFeedback: _testFeedback,
                               exportReport: _copyReport,
                               openRules: () => setState(() => _destination = 3),
                             )
@@ -1306,7 +1311,7 @@ class _DemoPageState extends State<DemoPage> with WidgetsBindingObserver {
                               controller: _destination == 1
                                   ? _deviceScrollController
                                   : _scrollController,
-                              padding: const EdgeInsets.all(20),
+                              padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
                               children: _destination == 1
                                   ? [
                                       ..._deviceChildren(),
