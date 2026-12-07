@@ -3,9 +3,17 @@ import 'package:flutter/material.dart';
 
 /// Signal strength dial; the needle represents RSSI, not a bearing or meters.
 class ProximityGauge extends StatelessWidget {
-  const ProximityGauge({super.key, required this.strength, required this.rssi});
+  const ProximityGauge({
+    super.key,
+    required this.strength,
+    required this.rssi,
+    this.label,
+  });
   final double? strength;
   final int? rssi;
+
+  /// One word in the middle, such as "Hot"; the reading goes under it.
+  final String? label;
 
   @override
   Widget build(BuildContext context) {
@@ -40,16 +48,29 @@ class ProximityGauge extends StatelessWidget {
                   bottom: 8,
                   child: Column(
                     children: [
+                      if (label != null)
+                        Text(
+                          label!,
+                          key: const ValueKey('finder-state'),
+                          style: Theme.of(context).textTheme.headlineMedium
+                              ?.copyWith(
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: -.5,
+                              ),
+                        )
+                      else
+                        Text(
+                          rssi == null ? '—' : '$rssi',
+                          style: Theme.of(context).textTheme.headlineMedium
+                              ?.copyWith(
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: -1,
+                              ),
+                        ),
                       Text(
-                        rssi == null ? '—' : '$rssi',
-                        style: Theme.of(context).textTheme.headlineMedium
-                            ?.copyWith(
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: -1,
-                            ),
-                      ),
-                      Text(
-                        rssi == null
+                        label != null
+                            ? (rssi == null ? 'No signal yet' : '$rssi dBm')
+                            : rssi == null
                             ? 'Waiting for signal'
                             : 'dBm · signal strength',
                         style: Theme.of(context).textTheme.labelSmall?.copyWith(

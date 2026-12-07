@@ -81,7 +81,7 @@ Stable Flutter keys are part of the demo's test interface:
 | Relay controls | `relay-toggle`, `relay-status`, `relay-status-card`, `pause-relay`, `home-find-my-air`, `home-quiet-hours`, `test-vibration` (Device tab), `pulse-style`, `pulse-style-hint`, `error-bar` |
 | Home issues | `home-issues`, `home-issues-more`, `battery-restricted`, `phone-access-suggestion`, `firmware-notice` |
 | Activity | `activity-tally`, `activity-details` (See all activity), `activity-menu`, `activity-filter-<all\|buzzed\|quiet\|problem>`, `activity-<commandId>-<stage>` |
-| Find my Air | `finder-ring`, `finder-stop-ring`, `finder-found` |
+| Find my Air | `finder-ring`, `finder-stop-ring`, `finder-ring-left`, `finder-found`, `finder-help`, `finder-diagnostics`, `finder-state`, `finder-trend` |
 | App selection | `app-picker`, `app-search`, `app-<packageName>` |
 | Device/research action | `action-<actionId>` |
 | Saved observation duration | `secure-duration` |

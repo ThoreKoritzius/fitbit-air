@@ -2,6 +2,11 @@
 
 ### Air Relay
 
+- **A calmer Find my Air.** One gauge with a single word (Hot, Warm, Cold,
+  Searching…), the reading and whether you are getting closer, and one hint.
+  *Ring my Air* and *I found it* stay at the bottom; while ringing, a bar shows
+  the time left. Help and signal diagnostics moved behind the *?* button. It
+  fits on a normal phone without scrolling.
 - **Quiet hours has its own page.** Rules → Quiet hours (or a long press on
   Home's *Quiet hours*) shows whether it is quiet now and until when, a 24-hour
   bar of the quiet window with the current time, the schedule (on/off, start,

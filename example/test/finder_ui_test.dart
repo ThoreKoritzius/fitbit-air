@@ -27,25 +27,70 @@ void main() {
     );
     await tester.pump();
     expect(find.byType(ProximityGauge), findsOneWidget);
-    expect(find.text('Searching for your Air…'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('finder-ring')),
-      200,
-    );
+    expect(find.text('Searching…'), findsOneWidget);
+    // Ringing needs a live signal.
     expect(
       tester
           .widget<FilledButton>(find.byKey(const ValueKey('finder-ring')))
           .onPressed,
       isNull,
     );
-    await tester.scrollUntilVisible(find.text('How to find your Air'), 150);
-    await tester.ensureVisible(find.text('How to find your Air'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('How to find your Air'));
+    // Help and diagnostics sit behind the app bar's help button.
+    await tester.tap(find.byTooltip('How to find your Air'));
     await tester.pumpAndSettle();
     expect(find.text('Follow the signal'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
+  for (final (name, size) in const [
+    ('a Pixel 7 Pro', Size(412, 892)),
+    ('a small phone', Size(360, 780)),
+  ]) {
+    testWidgets('the finder fits on $name without scrolling', (tester) async {
+      tester.view.physicalSize = size * 3;
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final controller = DemoController()..initialized = true;
+      addTearDown(controller.dispose);
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+            const MethodChannel('fitbit_air/finder'),
+            (_) async => null,
+          );
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(
+              const MethodChannel('fitbit_air/finder'),
+              null,
+            ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: airRelayTheme(Brightness.dark),
+          // Status and navigation bars of a gesture-navigation phone.
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(padding: const EdgeInsets.only(top: 24, bottom: 24)),
+            child: child!,
+          ),
+          home: FinderPage(controller: controller),
+        ),
+      );
+      await tester.pump();
+      final list = tester.state<ScrollableState>(find.byType(Scrollable).first);
+      expect(list.position.maxScrollExtent, 0, reason: 'content scrolls');
+      for (final key in ['finder-ring', 'finder-found']) {
+        expect(
+          find.byKey(ValueKey(key)).hitTestable(),
+          findsOneWidget,
+          reason: key,
+        );
+      }
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
   for (final brightness in Brightness.values) {
     testWidgets(
       'gauge fits narrow screen with large text in ${brightness.name}',
