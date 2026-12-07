@@ -151,251 +151,233 @@ class _FinderPageState extends State<FinderPage> with WidgetsBindingObserver {
             const Duration(seconds: 5);
     final signal = fresh ? reading.smoothedRssi! : null;
     final strength = fresh ? reading.strength! : null;
-    final label = signal == null
-        ? 'Searching for your Air…'
+    final word = signal == null
+        ? 'Searching…'
         : signal >= -60
-        ? 'Hot · Strong signal'
+        ? 'Hot'
         : signal >= -80
-        ? 'Warm · Keep looking'
-        : 'Cold · Weak signal';
-    final trend = _history.length < 6
-        ? 'Walk slowly and watch the signal.'
-        : _history.last - _history[_history.length - 6] > 3
-        ? 'Signal getting stronger'
-        : _history.last - _history[_history.length - 6] < -3
-        ? 'Signal getting weaker'
-        : 'Signal fairly steady';
+        ? 'Warm'
+        : 'Cold';
+    final change = _history.length < 6
+        ? null
+        : _history.last - _history[_history.length - 6];
+    final (trendIcon, trend) = !fresh
+        ? (Icons.explore_outlined, 'Looking for your Air')
+        : change == null
+        ? (Icons.directions_walk, 'Walk slowly')
+        : change > 3
+        ? (Icons.trending_up, 'Getting closer')
+        : change < -3
+        ? (Icons.trending_down, 'Getting farther')
+        : (Icons.trending_flat, 'About the same');
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final muted = theme.textTheme.bodyMedium?.copyWith(
+      color: colors.onSurfaceVariant,
+    );
     return Scaffold(
-      appBar: AppBar(title: const Text('Find my Air')),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-        children: [
-          Row(
-            children: [
-              Icon(
-                Icons.watch_outlined,
-                color: Theme.of(context).colorScheme.primary,
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  'Your Fitbit Air',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Text(
-                  fresh ? 'Live signal' : 'Searching',
-                  style: Theme.of(context).textTheme.labelSmall,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 24),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
-              child: Column(
-                children: [
-                  Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      label,
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 350),
-                    child: ProximityGauge(
-                      strength: strength,
-                      rssi: fresh ? reading.rssi : null,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'Cold · weaker',
-                        style: Theme.of(context).textTheme.labelSmall,
-                      ),
-                      Text(
-                        'Hot · stronger',
-                        style: Theme.of(context).textTheme.labelSmall,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        fresh && _history.length >= 6
-                            ? _history.last - _history[_history.length - 6] > 3
-                                  ? Icons.trending_up
-                                  : _history.last -
-                                            _history[_history.length - 6] <
-                                        -3
-                                  ? Icons.trending_down
-                                  : Icons.trending_flat
-                            : Icons.explore_outlined,
-                        size: 20,
-                        color: Theme.of(context).colorScheme.primary,
-                      ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          fresh ? trend : 'No signal yet. Keep exploring.',
-                          textAlign: TextAlign.center,
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (fresh && _history.length >= 2) ...[
-                    const SizedBox(height: 12),
-                    SignalHistory(values: _history),
-                    Text(
-                      'Recent signal',
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 20),
-          Text(
-            fresh
-                ? 'Move slowly. Follow the stronger signal.'
-                : 'Try where you last had it. Your Air needs battery power and must be within Bluetooth range.',
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.bodyMedium,
-          ),
-          const SizedBox(height: 20),
-          _RingButton(
-            started: _ringStarted,
-            enabled: fresh && !widget.controller.findRinging,
-            onRing: _ring,
-            onStop: _stopRing,
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Your Air vibrates strongly for up to 30 seconds. It has no '
-            'speaker, so listen for a buzz on hard surfaces.',
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: 16),
-          OutlinedButton.icon(
-            key: const ValueKey('finder-found'),
-            onPressed: _found,
-            icon: const Icon(Icons.check),
-            label: const Text('I found it'),
-          ),
-          if (_error != null) ...[
-            Text(
-              _error!,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
-            TextButton(
-              onPressed: () async {
-                await _stop();
-                _start();
-              },
-              child: const Text('Try again'),
-            ),
-          ],
-          const SizedBox(height: 12),
-          TextButton.icon(
-            onPressed: () => showModalBottomSheet<void>(
-              context: context,
-              showDragHandle: true,
-              builder: (_) => const SafeArea(
-                child: SingleChildScrollView(
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(24, 0, 24, 24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Follow the signal',
-                          style: TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        SizedBox(height: 20),
-                        Text(
-                          '1. Walk slowly and keep your phone facing the same way.',
-                        ),
-                        SizedBox(height: 12),
-                        Text(
-                          '2. Pause after each move. If the signal weakens, return to where it was stronger and try another direction.',
-                        ),
-                        SizedBox(height: 12),
-                        Text(
-                          '3. When the signal is strong, ring your Air and listen nearby.',
-                        ),
-                        SizedBox(height: 20),
-                        Text(
-                          'Walls, furniture and your body affect Bluetooth. The gauge shows signal strength, not a direction or exact distance.',
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            icon: const Icon(Icons.help_outline, size: 18),
-            label: const Text('How to find your Air'),
-          ),
-          ExpansionTile(
-            title: const Text('Signal diagnostics'),
-            children: [
-              Text(
-                'Samples: $_samples · range: ${_minimum ?? '—'} to ${_maximum ?? '—'} dBm\n'
-                'Raw: ${fresh ? reading.rssi : '—'} · smoothed: ${signal?.toStringAsFixed(1) ?? '—'} dBm\n'
-                'Updates about once a second. Readings expire after 5 seconds.',
-              ),
-              TextButton.icon(
-                onPressed: () async {
-                  await Clipboard.setData(
-                    ClipboardData(
-                      text: 'time,rawRssi,smoothedRssi\n${_report.join('\n')}',
-                    ),
-                  );
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Signal report copied')),
-                    );
-                  }
-                },
-                icon: const Icon(Icons.copy),
-                label: const Text('Copy signal report'),
-              ),
-            ],
+      appBar: AppBar(
+        title: const Text('Find my Air'),
+        actions: [
+          IconButton(
+            key: const ValueKey('finder-help'),
+            tooltip: 'How to find your Air',
+            icon: const Icon(Icons.help_outline),
+            onPressed: () => _help(context, fresh ? reading : null, signal),
           ),
         ],
       ),
+      // Centred in the space above the actions; scrolls only on very small screens.
+      body: LayoutBuilder(
+        builder: (context, box) => SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: box.maxHeight - 24),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 320),
+                    child: ProximityGauge(
+                      strength: strength,
+                      rssi: fresh ? reading.rssi : null,
+                      label: word,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Semantics(
+                  liveRegion: true,
+                  child: Row(
+                    key: const ValueKey('finder-trend'),
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(trendIcon, size: 20, color: colors.primary),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          trend,
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.titleMedium,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 20),
+                Text(
+                  fresh
+                      ? 'Move a few steps, then pause. Follow the stronger signal.'
+                      : 'Try where you last had it. Your Air needs some battery and '
+                            'must be within Bluetooth range.',
+                  textAlign: TextAlign.center,
+                  style: muted,
+                ),
+                if (_error != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    _error!,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: colors.error),
+                  ),
+                  Center(
+                    child: TextButton(
+                      onPressed: () async {
+                        await _stop();
+                        _start();
+                      },
+                      child: const Text('Try again'),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+      // The actions stay in reach while the gauge scrolls on small screens.
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _RingButton(
+                started: _ringStarted,
+                enabled: fresh && !widget.controller.findRinging,
+                onRing: _ring,
+                onStop: _stopRing,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Strong vibrations for up to 30 seconds. The Air has no '
+                'speaker: listen near hard surfaces.',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 4),
+              TextButton.icon(
+                key: const ValueKey('finder-found'),
+                onPressed: _found,
+                icon: const Icon(Icons.check),
+                label: const Text('I found it'),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
+
+  /// How to search, and the raw numbers behind the gauge.
+  Future<void> _help(
+    BuildContext context,
+    AirFinderReading? reading,
+    double? signal,
+  ) => showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (context) => SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Follow the signal',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const SizedBox(height: 16),
+            const Text(
+              '1. Walk slowly and keep your phone facing the same way.',
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              '2. Pause after each move. If the signal weakens, return to where '
+              'it was stronger and try another direction.',
+            ),
+            const SizedBox(height: 12),
+            const Text('3. When it says Hot, ring your Air and listen nearby.'),
+            const SizedBox(height: 16),
+            const Text(
+              'Walls, furniture and your body affect Bluetooth. The gauge shows '
+              'signal strength, not a direction or exact distance.',
+            ),
+            const SizedBox(height: 8),
+            ExpansionTile(
+              key: const ValueKey('finder-diagnostics'),
+              tilePadding: EdgeInsets.zero,
+              title: const Text('Signal diagnostics'),
+              childrenPadding: const EdgeInsets.only(bottom: 8),
+              expandedCrossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (_history.length >= 2) ...[
+                  Text(
+                    'Last readings',
+                    style: Theme.of(context).textTheme.labelMedium,
+                  ),
+                  const SizedBox(height: 4),
+                  SignalHistory(values: List.of(_history)),
+                  const SizedBox(height: 12),
+                ],
+                Text(
+                  'Samples: $_samples · range: ${_minimum ?? '—'} to '
+                  '${_maximum ?? '—'} dBm\n'
+                  'Raw: ${reading?.rssi ?? '—'} · smoothed: '
+                  '${signal?.toStringAsFixed(1) ?? '—'} dBm\n'
+                  'Updates about once a second. Readings expire after 5 seconds.',
+                ),
+                TextButton.icon(
+                  onPressed: () async {
+                    await Clipboard.setData(
+                      ClipboardData(
+                        text:
+                            'time,rawRssi,smoothedRssi\n${_report.join('\n')}',
+                      ),
+                    );
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Signal report copied')),
+                      );
+                    }
+                  },
+                  icon: const Icon(Icons.copy),
+                  label: const Text('Copy signal report'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 /// Ring my Air, or while ringing: Stop ringing with the time left.
@@ -428,18 +410,31 @@ class _RingButton extends StatelessWidget {
     final seconds = left.isNegative ? 0 : (left.inMilliseconds / 1000).ceil();
     return Semantics(
       liveRegion: true,
-      child: FilledButton.tonalIcon(
-        key: const ValueKey('finder-stop-ring'),
-        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
-        onPressed: onStop,
-        icon: SizedBox.square(
-          dimension: 20,
-          child: CircularProgressIndicator(
-            strokeWidth: 2.5,
-            value: (seconds / total.inSeconds).clamp(0.0, 1.0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          FilledButton.tonalIcon(
+            key: const ValueKey('finder-stop-ring'),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(56),
+            ),
+            onPressed: onStop,
+            icon: const Icon(Icons.stop),
+            label: Text(
+              'Stop ringing · 0:${seconds.toString().padLeft(2, '0')}',
+            ),
           ),
-        ),
-        label: Text('Stop ringing · 0:${seconds.toString().padLeft(2, '0')}'),
+          const SizedBox(height: 6),
+          // Time left, not a loading spinner.
+          ClipRRect(
+            borderRadius: BorderRadius.circular(2),
+            child: LinearProgressIndicator(
+              key: const ValueKey('finder-ring-left'),
+              value: (seconds / total.inSeconds).clamp(0.0, 1.0),
+              minHeight: 4,
+            ),
+          ),
+        ],
       ),
     );
   }

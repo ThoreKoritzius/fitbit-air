@@ -1,11 +1,12 @@
 import 'package:fitbit_air/fitbit_air.dart';
 
 enum VibrationPreset {
-  single('single', 'One pulse', 'Uses your current strength'),
-  low('low', 'One pulse · Low', 'The band keeps low strength afterward'),
-  high('high', 'One pulse · High', 'The band keeps high strength afterward'),
-  doublePulse('double', 'Two pulses', 'Restores your original strength'),
-  mute('mute', 'Silent', 'No vibration for this chat');
+  single('single', 'One pulse', 'At your Air’s current strength'),
+  // The Air only pulses when its strength changes, so it keeps this one.
+  low('low', 'One pulse · Low', 'Your Air stays on low afterwards'),
+  high('high', 'One pulse · High', 'Your Air stays on high afterwards'),
+  doublePulse('double', 'Two pulses', 'Sets your own strength back'),
+  mute('mute', 'Silent', 'No vibration');
 
   const VibrationPreset(this.id, this.label, this.description);
   final String id;

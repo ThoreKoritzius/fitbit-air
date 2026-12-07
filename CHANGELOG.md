@@ -5,6 +5,23 @@ changes below ship inside Air Relay and go into the next package release.
 
 ### Air Relay
 
+- **A calmer Find my Air.** One gauge with a single word (Hot, Warm, Cold,
+  Searching…), the reading and whether you are getting closer, and one hint;
+  the signal history moved into the diagnostics behind *?*.
+  *Ring my Air* and *I found it* stay at the bottom; while ringing, a bar shows
+  the time left. Help and signal diagnostics moved behind the *?* button. It
+  fits on a normal phone without scrolling.
+- **A clearer vibration picker.** The options sit in one card with short,
+  accurate descriptions: *One pulse · Low* and *· High* say the Air stays on
+  that strength afterwards (it only pulses when its strength changes), and
+  *Two pulses* sets your own strength back. *Try it* and *Save* stay at the
+  bottom, and *Try it* shows its result on itself; *Repeat until dismissed*
+  has its own section.
+- **Quiet hours has its own page.** Rules → Quiet hours (or a long press on
+  Home's *Quiet hours*) shows whether it is quiet now and until when, a 24-hour
+  bar of the quiet window with the current time, the schedule (on/off, start,
+  end; changes save at once), and which calls still ring, linking to Incoming
+  calls.
 - **A cleaner Home.** One status card says whether notifications are on, why
   or until when, and shows the Air's connection and battery. The Start/Stop
   button stays; *Pause*, *Find my Air* and *Quiet hours* sit below it as three
@@ -30,6 +47,15 @@ changes below ship inside Air Relay and go into the next package release.
   stay on the phone; the diagnostic report only counts them.
 
 ### Package
+
+- **No crash when Android's Bluetooth service dies.** When the Bluetooth
+  stack crashes or restarts mid-command, every `BluetoothGatt` call throws a
+  `RuntimeException` wrapping `DeadObjectException`; from the tracker-channel
+  write it crashed Air Relay (seen in Play crash reports from 0.4.2, both in a
+  session and in the Google Health handoff). The write, every GATT callback of
+  a command, the warm link, the finder and the diagnostic monitors now catch
+  it: a command fails with `GATT_DISCONNECTED` (delivery uncertain, never
+  retried), the finder searches again, and a monitor ends its stream.
 
 - **Recover from an Air that stops answering.** After a run of Bluetooth
   connection timeouts, Android can keep the Air "connected" while nothing

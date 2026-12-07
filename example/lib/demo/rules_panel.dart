@@ -5,6 +5,7 @@ import 'chats_page.dart';
 import 'demo_controller.dart';
 import 'keywords_page.dart';
 import 'message_tone_page.dart';
+import 'quiet_hours_page.dart';
 import 'settings_section.dart';
 import 'vibration_editor.dart';
 
@@ -114,7 +115,7 @@ class RulesPanel extends StatelessWidget {
                     : 'Off',
               ),
               trailing: const Icon(Icons.chevron_right),
-              onTap: () => editQuietHours(context, state),
+              onTap: () => openQuietHours(context, state, perform),
             ),
             SwitchListTile(
               key: const ValueKey('only-while-asleep'),
@@ -199,115 +200,6 @@ class _Step extends StatelessWidget {
         const SizedBox(width: 12),
         Expanded(child: Text(text)),
       ],
-    ),
-  );
-}
-
-String formatMinute(BuildContext context, int minute) =>
-    TimeOfDay(hour: minute ~/ 60, minute: minute % 60).format(context);
-Future<void> editQuietHours(
-  BuildContext context,
-  DemoController controller,
-) async {
-  var enabled = controller.settings.quietEnabled;
-  var start = controller.settings.startMinute;
-  var end = controller.settings.endMinute;
-  var saving = false;
-  String? error;
-  await showDialog<void>(
-    context: context,
-    builder: (context) => StatefulBuilder(
-      builder: (context, update) => AlertDialog(
-        title: const Text('Quiet hours'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SwitchListTile(
-                key: const ValueKey('quiet-enabled'),
-                title: const Text('Every day'),
-                value: enabled,
-                onChanged: saving ? null : (v) => update(() => enabled = v),
-              ),
-              for (final isStart in [true, false])
-                ListTile(
-                  title: Text(isStart ? 'From' : 'Until'),
-                  trailing: Text(formatMinute(context, isStart ? start : end)),
-                  onTap: saving
-                      ? null
-                      : () async {
-                          final value = isStart ? start : end;
-                          final time = await showTimePicker(
-                            context: context,
-                            initialTime: TimeOfDay(
-                              hour: value ~/ 60,
-                              minute: value % 60,
-                            ),
-                          );
-                          if (time != null && context.mounted) {
-                            update(() {
-                              if (isStart) {
-                                start = time.hour * 60 + time.minute;
-                              } else {
-                                end = time.hour * 60 + time.minute;
-                              }
-                            });
-                          }
-                        },
-                ),
-              const Text(
-                'Uses your phone’s local time. Overnight schedules are supported. Missed notifications are not replayed.',
-              ),
-              if (controller.settings.callAlertsEnabled &&
-                  (controller.settings.callUrgentCallers ||
-                      controller.settings.callRepeatCallers))
-                const Padding(
-                  key: ValueKey('quiet-calls-note'),
-                  padding: EdgeInsets.only(top: 8),
-                  child: Text(
-                    'Some calls still ring. Change this under Incoming calls.',
-                  ),
-                ),
-              if (error != null) Text(error!),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: saving ? null : () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            key: const ValueKey('save-quiet-hours'),
-            onPressed: saving
-                ? null
-                : () async {
-                    if (enabled && start == end) {
-                      update(
-                        () => error = 'Choose different start and end times.',
-                      );
-                      return;
-                    }
-                    update(() {
-                      saving = true;
-                      error = null;
-                    });
-                    try {
-                      await controller.saveQuietHours(enabled, start, end);
-                      if (context.mounted) Navigator.pop(context);
-                    } catch (_) {
-                      if (context.mounted) {
-                        update(() {
-                          saving = false;
-                          error = 'Could not save. Try again.';
-                        });
-                      }
-                    }
-                  },
-            child: const Text('Save'),
-          ),
-        ],
-      ),
     ),
   );
 }

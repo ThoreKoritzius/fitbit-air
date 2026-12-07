@@ -81,7 +81,7 @@ Stable Flutter keys are part of the demo's test interface:
 | Relay controls | `relay-toggle`, `relay-status`, `relay-status-card`, `pause-relay`, `home-find-my-air`, `home-quiet-hours`, `test-vibration` (Device tab), `pulse-style`, `pulse-style-hint`, `error-bar` |
 | Home issues | `home-issues`, `home-issues-more`, `battery-restricted`, `phone-access-suggestion`, `firmware-notice` |
 | Activity | `activity-tally`, `activity-details` (See all activity), `activity-menu`, `activity-filter-<all\|buzzed\|quiet\|problem>`, `activity-<commandId>-<stage>` |
-| Find my Air | `finder-ring`, `finder-stop-ring`, `finder-found` |
+| Find my Air | `finder-ring`, `finder-stop-ring`, `finder-ring-left`, `finder-found`, `finder-help`, `finder-diagnostics`, `finder-state`, `finder-trend` |
 | App selection | `app-picker`, `app-search`, `app-<packageName>` |
 | Device/research action | `action-<actionId>` |
 | Saved observation duration | `secure-duration` |
@@ -242,7 +242,12 @@ people*. A call that gets through rings like any other call; quiet hours do not
 drop it from the burst queue. Outcomes are `through_quiet_hours` or
 `through_paused`; the report keeps only `quietHoursCallers` and
 `quietHoursRepeatCallers`. Stable keys: `quiet-callers`, `quiet-repeat`,
-`quiet-calls-note`.
+`quiet-calls-note` (on the Quiet hours page, linking to Incoming calls).
+
+Quiet hours is its own page (Rules → Quiet hours, or a long press on Home's
+Quiet hours action): status, a 24-hour bar of the window, and the schedule,
+saved on every change. Stable keys: `quiet-hours-page`, `quiet-day`,
+`quiet-status`, `quiet-enabled`, `quiet-start`, `quiet-end`.
 
 A ringing call takes priority over messages in the same queued burst. If a
 call stops ringing before dispatch, its vibration is skipped. Pause and quiet

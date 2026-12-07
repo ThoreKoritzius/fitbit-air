@@ -43,7 +43,7 @@ internal class AirChannelMonitor(
     private var watched: String? = null
     private var delayedStart: Runnable? = null
     private val releaseListener = AirLinkRelease.Listener { address, _ ->
-        handler.post {
+        post {
             if (address == watched) {
                 error("LINK_RESET", "The Air's Bluetooth link is being reset. Listen again in a few seconds.")
             }
@@ -70,15 +70,15 @@ internal class AirChannelMonitor(
         // Also runs from a timer after a link release: a refused connection ends the stream.
         gatt = AirMonitorConnect.open("CHANNEL_CONNECT", ::error) { device.connectGatt(context, false, object : BluetoothGattCallback() {
             override fun onConnectionStateChange(g: BluetoothGatt, status: Int, state: Int) {
-                handler.post { connectionChanged(g, status, state) }
+                post { connectionChanged(g, status, state) }
             }
 
             override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
-                handler.post { subscribe(g, status) }
+                post { subscribe(g, status) }
             }
 
             override fun onDescriptorWrite(g: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
-                handler.post { subscribed(g, status) }
+                post { subscribed(g, status) }
             }
 
             override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray) {
@@ -136,7 +136,7 @@ internal class AirChannelMonitor(
     private fun received(g: BluetoothGatt, c: BluetoothGattCharacteristic, size: Int) {
         if (c.uuid != TRACKER_RX) return
         val at = SystemClock.elapsedRealtime()
-        handler.post {
+        post {
             if (closed || g !== gatt) return@post
             classifier.record(at, size)
             publish()
@@ -148,6 +148,11 @@ internal class AirChannelMonitor(
         if (state == lastState) return
         lastState = state
         emit(mapOf("state" to state, "receivedAtMillis" to System.currentTimeMillis()))
+    }
+
+    /** Runs a callback on the main thread; a dead Bluetooth service ends the stream, not the app. */
+    private fun post(block: () -> Unit) {
+        handler.post { AirBluetoothService.guard({ error("GATT_DISCONNECTED", "Android's Bluetooth service stopped.") }) { block() } }
     }
 
     private fun error(code: String, message: String) {

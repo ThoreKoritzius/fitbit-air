@@ -32,7 +32,7 @@ internal class AirEventMonitor(
     private var watched: String? = null
     private var delayedStart: Runnable? = null
     private val releaseListener = AirLinkRelease.Listener { address, _ ->
-        handler.post {
+        post {
             if (address == watched) {
                 error("LINK_RESET", "The Air's Bluetooth link is being reset. Listen again in a few seconds.")
             }
@@ -59,7 +59,7 @@ internal class AirEventMonitor(
         // Also runs from a timer after a link release: a refused connection ends the stream.
         gatt = AirMonitorConnect.open("EVENT_CONNECT", ::error) { device.connectGatt(context, false, object : BluetoothGattCallback() {
             override fun onConnectionStateChange(g: BluetoothGatt, status: Int, state: Int) {
-                handler.post {
+                post {
                     if (closed || g !== gatt) return@post
                     if (status != BluetoothGatt.GATT_SUCCESS || state == BluetoothProfile.STATE_DISCONNECTED) {
                         emit(mapOf("kind" to "disconnected", "status" to status,
@@ -72,7 +72,7 @@ internal class AirEventMonitor(
             }
 
             override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
-                handler.post {
+                post {
                     if (closed || g !== gatt) return@post
                     if (status != BluetoothGatt.GATT_SUCCESS) {
                         error("EVENT_DISCOVERY", "Service discovery failed (status $status).")
@@ -96,7 +96,7 @@ internal class AirEventMonitor(
             }
 
             override fun onDescriptorWrite(g: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
-                handler.post {
+                post {
                     if (closed || g !== gatt) return@post
                     if (status == BluetoothGatt.GATT_SUCCESS) subscribed++
                     emit(mapOf(
@@ -124,7 +124,7 @@ internal class AirEventMonitor(
     private fun notification(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, bytes: ByteArray) {
         val service = characteristic.service.uuid
         val uuid = characteristic.uuid
-        handler.post {
+        post {
             if (closed || g !== gatt || service !in MONITORED_SERVICES) return@post
             emit(mapOf(
                 "kind" to "notification",
@@ -158,6 +158,11 @@ internal class AirEventMonitor(
                 "status" to -1, "receivedAtMillis" to System.currentTimeMillis()))
             nextDescriptor(g)
         }
+    }
+
+    /** Runs a callback on the main thread; a dead Bluetooth service ends the stream, not the app. */
+    private fun post(block: () -> Unit) {
+        handler.post { AirBluetoothService.guard({ error("GATT_DISCONNECTED", "Android's Bluetooth service stopped.") }) { block() } }
     }
 
     private fun error(code: String, message: String) {

@@ -353,6 +353,9 @@ class _DemoPageState extends State<DemoPage> with WidgetsBindingObserver {
         SnackBar(
           key: const ValueKey('error-bar'),
           behavior: SnackBarBehavior.floating,
+          // With an action Flutter keeps a snackbar until dismissed; errors go on their own.
+          persist: false,
+          duration: const Duration(seconds: 8),
           content: Text(message),
           action: retry == null
               ? null

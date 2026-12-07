@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'demo_controller.dart';
-import 'rules_panel.dart';
+import 'quiet_hours_page.dart';
 import 'relay_status.dart';
 import 'relay_toggle_button.dart';
 import 'air_status_strip.dart';
@@ -71,6 +71,9 @@ class RelayPanel extends StatelessWidget {
                       ..hideCurrentSnackBar()
                       ..showSnackBar(
                         SnackBar(
+                          // An action would keep it on screen until dismissed.
+                          persist: false,
+                          duration: const Duration(seconds: 4),
                           content: Text(
                             on
                                 ? 'Quiet hours off'
@@ -78,14 +81,15 @@ class RelayPanel extends StatelessWidget {
                           ),
                           action: SnackBarAction(
                             label: 'Change',
-                            onPressed: () => editQuietHours(context, state),
+                            onPressed: () =>
+                                openQuietHours(context, state, perform),
                           ),
                         ),
                       );
                   }
                 });
               },
-        onLongPress: () => editQuietHours(context, state),
+        onLongPress: () => openQuietHours(context, state, perform),
       ),
     );
   }
