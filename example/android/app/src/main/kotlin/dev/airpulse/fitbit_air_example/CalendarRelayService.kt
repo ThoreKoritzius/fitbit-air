@@ -32,6 +32,8 @@ class CalendarRelayService : Service() {
     private var filter: CalendarAlertFilter? = null
     private val groupAlerts = RelayGroupAlerts()
     private val ringingCalls = RelayRingingCalls()
+    /** Calls that ring but not for a chosen caller, until they end: recorded once, re-checked per post. */
+    private val callersHeldBack = mutableSetOf<String>()
     /** The call the Air is ringing for, while its ring runs. */
     private var activeRing: RelayRingingCalls.Ring? = null
     /** When call rings start and end; holds the removal and call-state timers. */
@@ -373,9 +375,13 @@ class CalendarRelayService : Service() {
             return
         }
         if (!config.calls.accepts(caller)) {
+            // Not ringing yet: phone apps may post the call before they have looked up the contact,
+            // so a re-post that names a chosen caller still rings. History records it once.
+            ringingCalls.onEnded(key)
             // Only the outcome: who called is never logged or kept.
             RelayCallSignals.outcome(key, if (caller?.known == true) "caller_not_chosen" else "caller_unknown")
-            record(nextId(), packageName, postedAt, "filtered")
+            if (callersHeldBack.size >= 16) callersHeldBack.clear()
+            if (callersHeldBack.add(key)) record(nextId(), packageName, postedAt, "filtered")
             return
         }
         // "Only when the screen is off" does not apply: a ringing call turns the screen on
@@ -393,6 +399,7 @@ class CalendarRelayService : Service() {
     internal fun onCallEnded(key: String, reason: String) {
         calls.ended(key)
         ringingCalls.onEnded(key)
+        callersHeldBack.remove(key)
         // Answered, declined or missed: stop ringing on the wrist right away.
         if (activeRing?.key == key) {
             android.util.Log.i("AirRelay", "ring stopped: call $reason")
@@ -409,6 +416,7 @@ class CalendarRelayService : Service() {
     internal fun onAlertRemoved(key: String, call: Boolean) {
         filter?.onRemoved(key)
         groupAlerts.removed(key)
+        callersHeldBack.remove(key)
         // A ringing call's re-post may have lost its call category; removing it still ends the call.
         calls.removed(key)
     }

@@ -210,11 +210,16 @@ permission: Android grants access to the one picked number). The caller comes
 from the ringing call's notification: the contact link or `tel:` number phone
 apps attach for Do Not Disturb, the CallStyle person, and the title. Phone
 calls match by contact or number (last nine digits, so `+49 176 …` and
-`0176 …` agree), app calls such as WhatsApp by the contact's name. Picking a
-contact again adds its other number. While the call state is available it
-cannot say who calls, so its ring waits for the Phone app's notification to
-name the caller and starts then; a call whose notification names nobody stays
-quiet. The diagnostic report shows `waiting_for_caller`, `caller_unknown` or
+`0176 …` agree; a number saved without its area code matches when it has at
+least seven digits), app calls such as WhatsApp by the contact's name. Name
+matching trusts what the calling app shows, so in an app that shows people's
+own display names, anyone using a chosen contact's exact name rings too.
+Picking a contact again adds its other number. A call that does not ring for
+its first post is checked again on every re-post, since phone apps often fill
+in the contact a moment after the call appears. While the call state is
+available it cannot say who calls, so its ring waits for the Phone app's
+notification to name the caller and starts then; a call whose notification
+never names a chosen caller stays quiet. The diagnostic report shows `waiting_for_caller`, `caller_unknown` or
 `caller_not_chosen` as the call's outcome, never the caller.
 
 A ringing call takes priority over messages in the same queued burst. If a

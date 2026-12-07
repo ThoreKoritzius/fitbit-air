@@ -30,6 +30,24 @@ class RelayCallersTest {
         assertEquals("12345", RelayCallerMatch.numberKey("12 345"))
     }
 
+    @Test fun `a number saved without its area code matches the full number`() {
+        val local = SavedCaller("2", "Bakery", numberKeys = setOf(RelayCallerMatch.numberKey("123 4567")!!))
+        assertTrue(RelayCallerMatch.matches(local, RelayCaller(uris = setOf("tel:+49301234567"))))
+        assertFalse(RelayCallerMatch.matches(local, RelayCaller(uris = setOf("tel:+49301234568"))))
+        // A fragment shorter than a local number never matches by its tail.
+        val short = SavedCaller("3", "Desk", numberKeys = setOf("34567"))
+        assertFalse(RelayCallerMatch.matches(short, RelayCaller(uris = setOf("tel:+49301234567"))))
+    }
+
+    @Test fun `what several posts of one call named adds up, capped`() {
+        val first = RelayCaller(names = setOf("Incoming call"))
+        val merged = first.with(RelayCaller(names = setOf("Mum"), uris = setOf("tel:+4917612345678")))
+        assertEquals(setOf("Incoming call", "Mum"), merged.names)
+        assertTrue(RelayCallerMatch.matches(mum, merged))
+        val many = (1..20).fold(RelayCaller()) { c, i -> c.with(RelayCaller(names = setOf("n$i"))) }
+        assertEquals(RelayCaller.MAX, many.names.size)
+    }
+
     @Test fun `a contact link matches by lookup key`() {
         val caller = RelayCaller(uris = setOf("content://com.android.contacts/contacts/lookup/0r1-ABC.2/17"))
         assertTrue(RelayCallerMatch.matches(mum, caller))

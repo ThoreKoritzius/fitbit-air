@@ -37,14 +37,17 @@ class RelayCallLifecycleTest {
         /** Who each ring said was calling. */
         val callers = mutableMapOf<String, RelayCaller?>()
         var onlyCallers = false
+        /** Who counts as chosen; like the relay, a call for anyone else is not registered as ringing. */
+        var chosen: (RelayCaller?) -> Boolean = { true }
         val lifecycle = RelayCallLifecycle(timers, this)
 
-        override fun ringNotification(packageName: String, key: String, postedAt: Long, caller: RelayCaller?) {
-            if (ringing.add(key)) { rings += key; callers[key] = caller }
+        private fun ring(key: String, caller: RelayCaller?) {
+            if (key in ringing) return
+            if (onlyCallers && !chosen(caller)) { outcomes[key] = "caller_not_chosen"; return }
+            ringing += key; rings += key; callers[key] = caller
         }
-        override fun ringPhoneCall(caller: RelayCaller?) {
-            if (ringing.add(RelayPhoneCalls.KEY)) { rings += RelayPhoneCalls.KEY; callers[RelayPhoneCalls.KEY] = caller }
-        }
+        override fun ringNotification(packageName: String, key: String, postedAt: Long, caller: RelayCaller?) = ring(key, caller)
+        override fun ringPhoneCall(caller: RelayCaller?) = ring(RelayPhoneCalls.KEY, caller)
         override fun needsCaller() = onlyCallers
         override fun end(key: String, reason: String) {
             if (ringing.remove(key)) ends += key
@@ -299,6 +302,34 @@ class RelayCallLifecycleTest {
         relay.lifecycle.callState(PhoneCallState.RINGING)
         assertEquals(listOf(phone), relay.rings)
         assertEquals("waiting_for_caller", relay.outcomes[phone])
+    }
+
+    @Test fun `the call state rings once a later post names a chosen caller the first post did not`() {
+        val (timers, relay) = setup()
+        relay.onlyCallers = true
+        relay.chosen = { it != null && RelayCallerMatch.matches(SavedCaller("1", "Mum"), it) }
+        relay.lifecycle.callState(PhoneCallState.RINGING)
+        // The Phone app posts the call before it has looked up the contact.
+        relay.lifecycle.incoming("dialer", "n", 0, phoneApp = true, caller = RelayCaller(names = setOf("Incoming call")))
+        assertTrue(relay.rings.isEmpty())
+        assertEquals("caller_not_chosen", relay.outcomes[phone])
+        timers.advanceTo(800)
+        relay.lifecycle.incoming("dialer", "n", 800, phoneApp = true, caller = mum)
+        assertEquals(listOf(phone), relay.rings)
+        assertEquals(setOf("Incoming call", "Mum"), relay.callers[phone]!!.names)
+        // Further posts while it rings do not ring again.
+        relay.lifecycle.incoming("dialer", "n", 900, phoneApp = true, caller = mum)
+        assertEquals(listOf(phone), relay.rings)
+    }
+
+    @Test fun `without the call state a re-post that names a chosen caller rings`() {
+        val (_, relay) = setup(listening = false)
+        relay.onlyCallers = true
+        relay.chosen = { it != null && RelayCallerMatch.matches(SavedCaller("1", "Mum"), it) }
+        relay.lifecycle.incoming("dialer", "n", 0, phoneApp = true, caller = RelayCaller(names = setOf("+49 176 12345678")))
+        assertTrue(relay.rings.isEmpty())
+        relay.lifecycle.incoming("dialer", "n", 500, phoneApp = true, caller = mum)
+        assertEquals(listOf("n"), relay.rings)
     }
 
     @Test fun `without only my callers the call state rings at once`() {

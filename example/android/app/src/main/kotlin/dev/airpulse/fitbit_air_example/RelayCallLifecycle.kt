@@ -20,8 +20,10 @@ internal fun interface RelayTimers {
  *   notifications coming and going no longer end it.
  * - When only chosen callers may ring ([Callbacks.needsCaller]), the call
  *   state cannot say who calls: its ring waits for the Phone app's
- *   notification to name the caller, for as long as the call rings. A call
- *   whose notification never names anyone does not ring.
+ *   notification to name the caller, for as long as the call rings. Every
+ *   later post adds what it names and asks again, since phone apps often fill
+ *   in the contact a moment after posting the call. A call whose notification
+ *   never names a chosen caller does not ring.
  */
 internal class RelayCallLifecycle(
     private val timers: RelayTimers,
@@ -44,10 +46,10 @@ internal class RelayCallLifecycle(
     private val pendingEnds = mutableMapOf<String, () -> Unit>()
     private val fallbacks = mutableMapOf<String, () -> Unit>()
     private val notifications = mutableMapOf<String, Triple<String, Long, RelayCaller?>>()
-    /** Who the Phone app says is calling, while the call state reports a call. */
+    /** Everything the Phone app's posts said about who is calling, while the call state reports a call. */
     private var phoneCaller: RelayCaller? = null
-    /** The call state rings, but the caller is not known yet. */
-    private var phoneRingAwaitsCaller = false
+    /** The call state rings: a post that names someone asks the relay again. */
+    private var phoneRingRequested = false
 
     var listening: Boolean
         get() = router.listening
@@ -66,11 +68,12 @@ internal class RelayCallLifecycle(
             if (phoneApp) router.notificationRang(key)
             callbacks.ringNotification(packageName, key, postedAt, caller); return
         }
-        if (caller?.known == true) phoneCaller = caller
+        if (caller?.known == true) phoneCaller = phoneCaller?.with(caller) ?: caller
         notifications[key] = Triple(packageName, postedAt, caller)
         apply(router.notification(key))
-        // The call state already rings and was waiting to learn who calls.
-        if (phoneRingAwaitsCaller && phoneCaller != null) ringPhoneCall()
+        // The call state rings but not (yet) for a chosen caller: this post may name them.
+        if (phoneRingRequested && caller?.known == true && callbacks.needsCaller() &&
+            !callbacks.isRinging(RelayPhoneCalls.KEY)) ringPhoneCall()
     }
 
     /** The notification says its call no longer rings (answered or ended). */
@@ -148,18 +151,17 @@ internal class RelayCallLifecycle(
     }
 
     private fun ringPhoneCall() {
+        phoneRingRequested = true
         if (phoneCaller == null && callbacks.needsCaller()) {
-            phoneRingAwaitsCaller = true
             callbacks.outcome(RelayPhoneCalls.KEY, "waiting_for_caller")
             return
         }
-        phoneRingAwaitsCaller = false
         callbacks.ringPhoneCall(phoneCaller)
     }
 
     private fun forgetPhoneCaller() {
         phoneCaller = null
-        phoneRingAwaitsCaller = false
+        phoneRingRequested = false
     }
 
     companion object {

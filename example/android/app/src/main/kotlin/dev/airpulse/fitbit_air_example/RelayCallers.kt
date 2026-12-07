@@ -26,6 +26,12 @@ internal data class SavedCaller(
  */
 internal data class RelayCaller(val names: Set<String> = emptySet(), val uris: Set<String> = emptySet()) {
     val known: Boolean get() = names.isNotEmpty() || uris.isNotEmpty()
+
+    /** What this and a later post of the same call named, at most [MAX] of each. */
+    fun with(other: RelayCaller): RelayCaller =
+        RelayCaller((names + other.names).take(MAX).toSet(), (uris + other.uris).take(MAX).toSet())
+
+    companion object { const val MAX = 8 }
 }
 
 /**
@@ -42,6 +48,11 @@ internal object RelayCallerMatch {
     const val NUMBER_DIGITS = 9
     /** Shorter digit runs are service codes or not numbers at all. */
     const val MIN_DIGITS = 5
+    /**
+     * A number saved without its area code still matches the full number when
+     * it has at least this many digits: a whole local number, not a fragment.
+     */
+    const val LOCAL_DIGITS = 7
 
     private val numberChars = Regex("[0-9+()./\\-\\s\\u00A0]+")
     private val spaces = Regex("\\s+")
@@ -60,6 +71,10 @@ internal object RelayCallerMatch {
         return digits.takeLast(NUMBER_DIGITS)
     }
 
+    /** Whether two [numberKey]s are the same number, one perhaps without its area code. */
+    fun sameNumber(a: String, b: String): Boolean = a == b ||
+        (minOf(a.length, b.length) >= LOCAL_DIGITS && (a.endsWith(b) || b.endsWith(a)))
+
     /** A name as compared: case, spacing, invisible marks and Unicode form do not matter. */
     fun name(raw: String?): String? {
         if (raw == null) return null
@@ -75,8 +90,10 @@ internal object RelayCallerMatch {
 
     fun matches(saved: SavedCaller, caller: RelayCaller): Boolean {
         if (saved.lookupKey != null && caller.uris.any { lookupKey(it) == saved.lookupKey }) return true
-        if (saved.numberKeys.isNotEmpty() &&
-            (caller.uris + caller.names).any { numberKey(it)?.let(saved.numberKeys::contains) == true }) return true
+        if (saved.numberKeys.isNotEmpty() && (caller.uris + caller.names).any { raw ->
+                val key = numberKey(raw)
+                key != null && saved.numberKeys.any { sameNumber(it, key) }
+            }) return true
         val label = name(saved.label) ?: return false
         // A name that is only a number was compared as one above.
         return numberKey(saved.label) == null && caller.names.any { name(it) == label }
@@ -118,7 +135,8 @@ internal object RelayCallerPolicy {
         val key = RelayCallerMatch.numberKey(number)
         val name = label?.trim()?.takeIf { it.isNotEmpty() }?.take(80)
         require(key != null || name != null) { "That contact has no phone number." }
-        callers.firstOrNull { key != null && key in it.numberKeys }?.let { return callers to it }
+        callers.firstOrNull { key != null && it.numberKeys.any { saved -> RelayCallerMatch.sameNumber(saved, key) } }
+            ?.let { return callers to it }
         val index = callers.indexOfFirst { lookupKey != null && it.lookupKey == lookupKey }
         if (index >= 0) {
             val merged = callers[index].let { it.copy(numberKeys = it.numberKeys + listOfNotNull(key)) }
