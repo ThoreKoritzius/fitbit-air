@@ -1,13 +1,15 @@
-## Unreleased
+## 0.5.0
+
+Air Relay only; the `fitbit_air` package is not republished. Its native
+changes below ship inside Air Relay and go into the next package release.
 
 ### Air Relay
 
 - **A calmer Find my Air.** One gauge with a single word (Hot, Warm, Cold,
-  Searching…), the reading and whether you are getting closer, and one hint;
-  the signal history moved into the diagnostics behind *?*.
+  Searching…), the reading and whether you are getting closer, and one hint.
   *Ring my Air* and *I found it* stay at the bottom; while ringing, a bar shows
-  the time left. Help and signal diagnostics moved behind the *?* button. It
-  fits on a normal phone without scrolling.
+  the time left. Help, signal diagnostics and the signal history moved behind
+  the *?* button. It fits on a normal phone without scrolling.
 - **A clearer vibration picker.** The options sit in one card with short,
   accurate descriptions: *One pulse · Low* and *· High* say the Air stays on
   that strength afterwards (it only pulses when its strength changes), and
@@ -19,14 +21,23 @@
   bar of the quiet window with the current time, the schedule (on/off, start,
   end; changes save at once), and which calls still ring, linking to Incoming
   calls.
-- **A cleaner Home.** One status card says whether notifications are on, why
-  or until when, and shows the Air's connection and battery. The Start/Stop
-  button stays; *Pause*, *Find my Air* and *Quiet hours* sit below it as three
-  equal actions (tap turns quiet hours on or off with your saved times, a long
-  press changes them). *Try it* moved to the Device tab. Suggestions and problems share one card, most important first.
-  *Recent activity* says what happened in plain words (Buzzed, Rang, Kept quiet
-  · Quiet hours, Not confirmed) with the app's icon and today's tally; *See all
+- **A new Home.** A status card with the Air in a halo says whether
+  notifications are on, for which apps and calls, and whether the Air is
+  connected; a switch turns them on and off. Below it, tiles show the Air's
+  battery, today's buzzes by hour, Quiet hours (tap to turn on or off, long
+  press to change) and Find my Air. Problems and suggestions share one card.
+  While paused, a *Resume* row says until when; pausing itself stays in the
+  relay's notification. *Latest* says what happened in plain words (Buzzed,
+  Rang, Kept quiet · Quiet hours, Not confirmed) with the app's icon; *See all
   activity* opens every event by day, with filters and the diagnostic report.
+  On first run, a three-step checklist (connect your Air, allow
+  notifications, pick your apps) replaces the setup prompt. *Try it* moved to
+  the Device tab.
+- **Repeat until dismissed.** Rules → Apps → an app → *Repeat until
+  dismissed* buzzes again every 30 seconds, 1 minute or 5 minutes while that
+  app's notification stays on the phone, and stops once it is dismissed.
+  Quiet hours, pause and the screen-off rule apply to every repeat; messages
+  in one group repeat together. Off by default.
 - **Find my Air rings.** *Ring my Air* pulses strongly about once a second for
   up to 30 seconds, or until *Stop ringing* or *I found it*.
 - **Calls that get through quiet hours.** Rules → Incoming calls has a new
