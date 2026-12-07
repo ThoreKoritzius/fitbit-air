@@ -705,6 +705,7 @@ void main() {
     );
     await tap(tester, 'setup-app-com.whatsapp');
     expect(controller.selectedAppsSummary, '1 app selected');
+    expect(controller.whatBuzzesSummary, 'For WhatsApp');
     await tap(tester, 'setup-next');
     expect(find.text('You’re all set'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
@@ -1112,6 +1113,14 @@ void main() {
       ];
       await mount(tester);
       expect(find.byKey(const ValueKey('relay-status-card')), findsOneWidget);
+      // What can buzz, calls included, in one line.
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('relay-status-card')),
+          matching: find.textContaining(' and calls'),
+        ),
+        findsOneWidget,
+      );
       expect(find.byKey(const ValueKey('relay-toggle')), findsOneWidget);
       for (final key in ['pause-relay', 'home-find-my-air', 'test-vibration']) {
         expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);

@@ -162,7 +162,7 @@ class RelayPanel extends StatelessWidget {
               : 'Until ${TimeOfDay.fromDateTime(DateTime.fromMillisecondsSinceEpoch(state.settings.pauseUntil)).format(context)}')
         : state.relayRunning && state.settings.silenceReason == 'quiet_hours'
         ? 'Until ${formatMinute(context, state.settings.endMinute)}'
-        : state.selectedAppsSummary;
+        : state.whatBuzzesSummary;
     final style = StatusStyle.of(context, level);
     final warn =
         (level == StatusLevel.warning || level == StatusLevel.problem) &&

@@ -473,6 +473,28 @@ class DemoController extends ChangeNotifier {
     return '$count ${count == 1 ? 'app' : 'apps'} selected';
   }
 
+  /// What can buzz, for Home's status card, in one line: "For WhatsApp and
+  /// calls", "For WhatsApp, Gmail and calls", "For 4 apps", "For calls".
+  String get whatBuzzesSummary {
+    final names = [
+      for (final app in apps)
+        if (selectedApps.contains(app['packageName'])) app['label']! as String,
+    ];
+    final count = apps.isEmpty ? selectedApps.length : names.length;
+    final parts = [
+      if (count > 0 && count <= 2 && names.length == count) ...names,
+      if (count > 2 || (count > 0 && names.length != count))
+        '$count ${count == 1 ? 'app' : 'apps'}',
+      if (settings.callAlertsEnabled) 'calls',
+    ];
+    return switch (parts.length) {
+      0 => 'Nothing chosen yet',
+      1 => 'For ${parts.single}',
+      _ =>
+        'For ${parts.sublist(0, parts.length - 1).join(', ')} and ${parts.last}',
+    };
+  }
+
   bool get busy => _activeTrial != null;
   String? get operationId => _activeTrial?['operation'] as String?;
   bool get controlsBlocked =>
