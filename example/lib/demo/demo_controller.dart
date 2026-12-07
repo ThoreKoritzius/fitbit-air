@@ -813,6 +813,39 @@ class DemoController extends ChangeNotifier {
   Future<void> setCallAlertsEnabled(bool enabled) =>
       _relayCall('setCallAlertsEnabled', {'enabled': enabled});
 
+  /// Opens the phone's contact picker; returns the added caller's name, or
+  /// null if nothing was picked.
+  Future<String?> pickCaller() async {
+    changingRelay = true;
+    setupError = null;
+    _changed();
+    try {
+      final added = await channel.invokeMapMethod<String, Object?>(
+        'pickCaller',
+      );
+      await refresh(force: true);
+      return added?['label'] as String?;
+    } on PlatformException catch (error) {
+      setupError = switch (error.code) {
+        'NO_CONTACTS_APP' =>
+          'No contacts app on this phone can pick a contact.',
+        'PICK_CALLER' => error.message ?? 'Could not add that contact.',
+        _ => recoveryHint(error.code),
+      };
+      rethrow;
+    } finally {
+      changingRelay = false;
+      _changed();
+    }
+  }
+
+  Future<void> removeCaller(String id) =>
+      _relayCall('removeCaller', {'id': id});
+
+  /// Only picked callers ring when [enabled].
+  Future<void> setOnlyCallers(bool enabled) =>
+      _relayCall('setOnlyCallers', {'enabled': enabled});
+
   /// [ring] pulses until the call stops ringing; otherwise [preset] plays once.
   Future<void> saveCallPreset(VibrationPreset preset, {bool ring = false}) =>
       _relayCall('saveCallPreset', {'preset': preset.id, 'ring': ring});
@@ -1243,6 +1276,9 @@ class DemoController extends ChangeNotifier {
       'enabled': settings.callAlertsEnabled,
       'ring': settings.callRing,
       'preset': settings.callPreset.id,
+      // Only the count: names and numbers of callers stay on the phone.
+      'onlyCallers': settings.callOnlyCallers,
+      'callerCount': settings.callers.length,
       'recentSignals': callSignals,
     },
     'settings': {

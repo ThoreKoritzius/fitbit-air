@@ -2,13 +2,14 @@ package dev.airpulse.fitbit_air_example
 
 /** One alert per ringing episode, even when Android updates the same notification. */
 internal class RelayRingingCalls {
-    class Ring(val key: String)
+    /** [caller]: who the call's notification named, for "only my callers"; never stored. */
+    class Ring(val key: String, val caller: RelayCaller? = null)
 
     private val active = mutableMapOf<String, Ring>()
 
-    fun onIncoming(key: String): Ring? {
+    fun onIncoming(key: String, caller: RelayCaller? = null): Ring? {
         if (key in active) return null
-        return Ring(key).also { active[key] = it }
+        return Ring(key, caller).also { active[key] = it }
     }
 
     fun onEnded(key: String) { active.remove(key) }

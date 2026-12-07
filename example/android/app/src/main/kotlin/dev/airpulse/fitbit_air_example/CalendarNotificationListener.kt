@@ -59,7 +59,7 @@ class CalendarNotificationListener : NotificationListenerService() {
         when (RelayCallPolicy.route(callType, sbn.notification.category == Notification.CATEGORY_CALL, ringing, callStyle, declaredType)) {
             RelayCallPolicy.Route.INCOMING -> {
                 if (relay == null) RelayCallSignals.outcome(sbn.key, "relay_off")
-                relay?.onIncomingCallNotification(sbn.packageName, sbn.key, sbn.postTime)
+                relay?.onIncomingCallNotification(sbn.packageName, sbn.key, sbn.postTime, caller(sbn.notification))
                 return
             }
             RelayCallPolicy.Route.NOT_RINGING -> relay?.onCallNotRinging(sbn.key, "no longer ringing")
@@ -165,6 +165,43 @@ class CalendarNotificationListener : NotificationListenerService() {
         fun existingRingingKeys(): List<String> = instance?.activeNotifications.orEmpty()
             .filter { callType(it.notification) == RelayCallPolicy.INCOMING }
             .map { it.key }
+
+        /**
+         * Who a ringing call's notification names, for "only my callers": the
+         * CallStyle person (Android 12+), the people Android's Do Not Disturb
+         * reads (phone apps attach the contact or `tel:` number for it), and the
+         * title (the caller's name, or the number of an unknown caller). Read
+         * in memory only. Anything unreadable just leaves the caller unknown.
+         */
+        private fun caller(notification: Notification): RelayCaller = runCatching {
+            val extras = notification.extras
+            val names = LinkedHashSet<String>()
+            val uris = LinkedHashSet<String>()
+            fun add(set: MutableSet<String>, value: CharSequence?) {
+                val text = value?.toString()?.trim()?.take(256)
+                if (!text.isNullOrEmpty() && set.size < 8) set += text
+            }
+            if (Build.VERSION.SDK_INT >= 28) {
+                fun person(value: Any?) {
+                    val person = value as? android.app.Person ?: return
+                    add(names, person.name)
+                    add(uris, person.uri)
+                }
+                @Suppress("DEPRECATION")
+                person(runCatching { extras.getParcelable<android.os.Parcelable>(EXTRA_CALL_PERSON) }.getOrNull())
+                @Suppress("DEPRECATION")
+                runCatching { extras.getParcelableArrayList<android.os.Parcelable>(Notification.EXTRA_PEOPLE_LIST) }
+                    .getOrNull()?.forEach(::person)
+            }
+            // Before Android 9, people were plain URI strings.
+            @Suppress("DEPRECATION")
+            runCatching { extras.getStringArray(Notification.EXTRA_PEOPLE) }.getOrNull()?.forEach { add(uris, it) }
+            add(names, extras.getCharSequence(Notification.EXTRA_TITLE))
+            RelayCaller(names, uris)
+        }.getOrDefault(RelayCaller())
+
+        /** Notification.EXTRA_CALL_PERSON, spelled out so older Android never needs it. */
+        private const val EXTRA_CALL_PERSON = "android.callPerson"
 
         /** Works on every Android version: older ones just never declare a call type. */
         private fun callType(notification: Notification): Int = RelayCallPolicy.callType(

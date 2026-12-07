@@ -80,6 +80,31 @@ class SavedChat {
   );
 }
 
+/// A person picked from the phone's contacts whose calls may ring the Air.
+class PickedCaller {
+  const PickedCaller({
+    required this.id,
+    required this.label,
+    this.numberCount = 0,
+    this.hint,
+  });
+  final String id;
+  final String label;
+
+  /// How many of the contact's numbers were picked.
+  final int numberCount;
+
+  /// The last digits of a number, to tell two callers of the same name apart.
+  final String? hint;
+
+  factory PickedCaller.fromMap(Map map) => PickedCaller(
+    id: map['id'] as String,
+    label: map['label'] as String? ?? 'Caller',
+    numberCount: map['numberCount'] as int? ?? 0,
+    hint: map['hint'] as String?,
+  );
+}
+
 /// Messages containing any of [words] get [preset]; [VibrationPreset.mute] silences them.
 class KeywordRule {
   const KeywordRule({required this.words, required this.preset});
@@ -112,6 +137,8 @@ class RelaySettings {
     this.callAlertsEnabled = false,
     this.callPreset = VibrationPreset.single,
     this.callRing = true,
+    this.callOnlyCallers = false,
+    this.callers = const [],
     this.toneEnabled = false,
     this.toneUrgent,
     this.toneNegative,
@@ -137,6 +164,10 @@ class RelaySettings {
 
   /// Ring until the call stops ringing (default); otherwise [callPreset] once.
   final bool callRing;
+
+  /// Only [callers] ring; everyone else's calls stay quiet.
+  final bool callOnlyCallers;
+  final List<PickedCaller> callers;
 
   /// Message tone presets; null keeps the app or chat vibration.
   final bool toneEnabled;
@@ -186,6 +217,11 @@ class RelaySettings {
       callAlertsEnabled: map['callAlertsEnabled'] == true,
       callPreset: optional(map['callPreset']) ?? VibrationPreset.single,
       callRing: map['callRing'] != false,
+      callOnlyCallers: map['callOnlyCallers'] == true,
+      callers: [
+        for (final caller in map['callers'] as List? ?? const [])
+          PickedCaller.fromMap(caller as Map),
+      ],
       toneEnabled: map['toneEnabled'] == true,
       toneUrgent: optional(map['toneUrgent']),
       toneNegative: optional(map['toneNegative']),

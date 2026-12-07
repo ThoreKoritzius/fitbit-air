@@ -84,10 +84,23 @@ internal data class RelayCallRule(
     val preset: RelayPreset = RelayPreset.CURRENT,
     /** Pulse about once a second until the call stops ringing (the default). */
     val ring: Boolean = true,
+    /** Only [callers] ring; everyone else's calls stay quiet. */
+    val onlyCallers: Boolean = false,
+    /** People picked from the contacts, in the order they were added. */
+    val callers: List<SavedCaller> = emptyList(),
 ) {
-    init { require(preset != RelayPreset.MUTE) }
+    init {
+        require(preset != RelayPreset.MUTE)
+        require(callers.size <= RelayCallerPolicy.MAX_CALLERS)
+    }
 
     fun match(): RelayMatch? = if (enabled) RelayMatch(preset, 3) else null
+
+    /** Whether a ring has to know who is calling before it can start. */
+    val needsCaller: Boolean get() = enabled && onlyCallers
+
+    /** Whether a call from [caller] may ring; null or an empty caller is someone unknown. */
+    fun accepts(caller: RelayCaller?): Boolean = !onlyCallers || RelayCallerMatch.find(callers, caller) != null
 }
 
 internal data class RelayRuleConfig(

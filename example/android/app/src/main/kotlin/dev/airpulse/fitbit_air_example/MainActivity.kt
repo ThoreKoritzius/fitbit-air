@@ -3,7 +3,9 @@ package dev.airpulse.fitbit_air_example
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.provider.ContactsContract
 import android.net.Uri
 import android.os.Build
 import android.Manifest
@@ -201,6 +203,17 @@ class MainActivity : FlutterActivity() {
                             RelayRuleStore.update(this) { it.copy(calls = it.calls.copy(preset = preset, ring = ring)) }
                             result.success(null)
                         }
+                        "pickCaller" -> pickCaller(result)
+                        "removeCaller" -> {
+                            val id = requireNotNull(call.argument<String>("id"))
+                            RelayRuleStore.update(this) { it.copy(calls = it.calls.copy(callers = it.calls.callers.filter { c -> c.id != id })) }
+                            result.success(null)
+                        }
+                        "setOnlyCallers" -> {
+                            val enabled = requireNotNull(call.argument<Boolean>("enabled"))
+                            RelayRuleStore.update(this) { it.copy(calls = it.calls.copy(onlyCallers = enabled)) }
+                            result.success(null)
+                        }
                         "saveToneRules" -> {
                             val enabled = requireNotNull(call.argument<Boolean>("enabled"))
                             fun preset(key: String) = call.argument<String>(key)?.let { RelayPreset.parse(it) }
@@ -324,8 +337,66 @@ class MainActivity : FlutterActivity() {
             }
     }
 
+    /** The Dart call waiting for the contact picker; one pick at a time. */
+    private var pendingPick: MethodChannel.Result? = null
+
+    /**
+     * Opens the phone's own contact picker for a phone number. Android grants
+     * read access to just the picked number, so no Contacts permission is needed
+     * and it works with any contacts app (Google, Samsung, …).
+     */
+    private fun pickCaller(result: MethodChannel.Result) {
+        if (pendingPick != null) { result.error("BUSY", "Finish picking the contact first.", null); return }
+        val pick = Intent(Intent.ACTION_PICK).setType(ContactsContract.CommonDataKinds.Phone.CONTENT_TYPE)
+        try {
+            startActivityForResult(pick, PICK_CALLER)
+            pendingPick = result
+        } catch (_: ActivityNotFoundException) {
+            result.error("NO_CONTACTS_APP", "No contacts app on this phone can pick a contact.", null)
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != PICK_CALLER) return
+        val result = pendingPick ?: return
+        pendingPick = null
+        val uri = data?.data
+        if (resultCode != RESULT_OK || uri == null) { result.success(null); return }
+        Thread {
+            val reply = runCatching { addPickedCaller(uri) }
+            runOnUiThread {
+                reply.fold({ result.success(it) }, { result.error("PICK_CALLER", it.message ?: "Could not add that contact.", null) })
+            }
+        }.start()
+    }
+
+    /** Reads the picked number once and keeps only what matching needs. Returns the caller's label. */
+    private fun addPickedCaller(uri: Uri): Map<String, Any?> {
+        val columns = arrayOf(
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+            ContactsContract.CommonDataKinds.Phone.LOOKUP_KEY,
+            ContactsContract.CommonDataKinds.Phone.NORMALIZED_NUMBER,
+            ContactsContract.CommonDataKinds.Phone.NUMBER,
+        )
+        val row = contentResolver.query(uri, columns, null, null, null)?.use { cursor ->
+            if (!cursor.moveToFirst()) null
+            else columns.map { name -> cursor.getColumnIndex(name).takeIf { it >= 0 }?.let(cursor::getString) }
+        } ?: error("Could not read that contact. Try again.")
+        val (label, lookupKey, normalized, number) = row
+        var added: SavedCaller? = null
+        RelayRuleStore.update(this) { config ->
+            val (callers, caller) = RelayCallerPolicy.add(config.calls.callers, label, lookupKey, normalized ?: number)
+            added = caller
+            config.copy(calls = config.calls.copy(callers = callers))
+        }
+        return mapOf("id" to added?.id, "label" to added?.label)
+    }
+
     private companion object {
         const val REPOSITORY_URL = "https://github.com/ThoreKoritzius/fitbit-air"
+        const val PICK_CALLER = 904
     }
 
     override fun onResume() {
