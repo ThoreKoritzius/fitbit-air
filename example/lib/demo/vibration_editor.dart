@@ -8,6 +8,7 @@ Future<void> editVibration(
   required String title,
   required VibrationPreset? initial,
   required Future<void> Function(VibrationPreset?) onSave,
+  Widget? additionalSettings,
   bool allowDefault = true,
   bool allowMute = false,
   VibrationPreset? inheritedPreset,
@@ -21,6 +22,7 @@ Future<void> editVibration(
     title: title,
     initial: initial,
     onSave: onSave,
+    additionalSettings: additionalSettings,
     allowDefault: allowDefault,
     allowMute: allowMute,
     inheritedPreset: inheritedPreset,
@@ -34,11 +36,13 @@ class _VibrationEditor extends StatefulWidget {
     required this.title,
     required this.initial,
     required this.onSave,
+    required this.additionalSettings,
     required this.allowDefault,
     required this.allowMute,
     required this.inheritedPreset,
     required this.inheritLabel,
   });
+  final Widget? additionalSettings;
   final DemoController controller;
   final String title;
   final VibrationPreset? initial;
@@ -193,6 +197,8 @@ class _VibrationEditorState extends State<_VibrationEditor> {
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
             ),
+          if (widget.additionalSettings case final settings?)
+            AbsorbPointer(absorbing: working, child: settings),
           const SizedBox(height: 12),
           FilledButton(
             key: const ValueKey('save-rule'),

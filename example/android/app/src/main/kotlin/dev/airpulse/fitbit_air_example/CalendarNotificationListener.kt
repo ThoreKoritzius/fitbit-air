@@ -118,6 +118,10 @@ class CalendarNotificationListener : NotificationListenerService() {
     }
 
     companion object {
+        fun isActive(key: String): Boolean = runCatching {
+            instance?.getActiveNotifications(arrayOf(key))?.any { it.key == key && !it.isOngoing } == true
+        }.getOrDefault(false)
+
         private var instance: CalendarNotificationListener? = null
 
         @Suppress("DEPRECATION")

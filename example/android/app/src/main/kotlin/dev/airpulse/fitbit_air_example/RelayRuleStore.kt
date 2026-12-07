@@ -49,7 +49,10 @@ internal object RelayRuleStore {
             RelayPreset.parse(json.getString("defaultPreset")),
             apps.keys().asSequence().associateWith { key ->
                 val value = apps.getJSONObject(key)
-                RelayAppRule(value.getBoolean("enabled"), if (value.isNull("preset")) null else RelayPreset.parse(value.getString("preset")))
+                RelayAppRule(value.getBoolean("enabled"), if (value.isNull("preset")) null else RelayPreset.parse(value.getString("preset")),
+                    // An interval this version does not offer (saved by a newer one) turns repeating
+                    // off rather than failing the whole config closed.
+                    value.optInt("repeatSeconds", 0).takeIf { it in RelayAppRule.REPEAT_INTERVALS } ?: 0)
             },
             if (version == 1) {
                 // Version 1 stored only presets here; labels came from the saved list.
@@ -93,7 +96,7 @@ internal object RelayRuleStore {
 
     internal fun encode(config: RelayRuleConfig): JSONObject {
         val apps = JSONObject()
-        config.apps.forEach { (key, rule) -> apps.put(key, JSONObject().put("enabled", rule.enabled).put("preset", rule.preset?.id ?: JSONObject.NULL)) }
+        config.apps.forEach { (key, rule) -> apps.put(key, JSONObject().put("repeatSeconds", rule.repeatSeconds).put("enabled", rule.enabled).put("preset", rule.preset?.id ?: JSONObject.NULL)) }
         val chats = JSONObject()
         config.chats.forEach { (id, chat) ->
             chats.put(id, JSONObject().put("packageName", chat.packageName).put("label", chat.label)
@@ -140,7 +143,7 @@ internal object RelayRuleStore {
     fun status(context: Context): Map<String, Any?> {
         val c = read(context)
         return mapOf("defaultPreset" to c.defaultPreset.id,
-            "apps" to c.apps.mapValues { (_, r) -> mapOf("enabled" to r.enabled, "preset" to r.preset?.id) },
+            "apps" to c.apps.mapValues { (_, r) -> mapOf("repeatSeconds" to r.repeatSeconds, "enabled" to r.enabled, "preset" to r.preset?.id) },
             "chats" to c.chats.map { (id, chat) ->
                 mapOf("id" to id, "packageName" to chat.packageName, "label" to chat.label, "kind" to chat.kind,
                     "preset" to chat.preset?.id)

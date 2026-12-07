@@ -5,6 +5,21 @@ import org.junit.Test
 import org.json.JSONObject
 
 class RelayRuleStoreTest {
+    @Test fun perAppReminderIntervalRoundTripsAndOlderRulesDefaultOff() {
+        val config = RelayRuleConfig(apps = mapOf("app" to RelayAppRule(true, repeatSeconds = 60)))
+        val json = RelayRuleStore.encode(config)
+        assertEquals(config, RelayRuleStore.decode(json))
+        json.getJSONObject("apps").getJSONObject("app").remove("repeatSeconds")
+        assertEquals(0, RelayRuleStore.decode(json).apps.getValue("app").repeatSeconds)
+    }
+
+    @Test fun unknownReminderIntervalTurnsRepeatingOffAndKeepsTheRules() {
+        val config = RelayRuleConfig(apps = mapOf("app" to RelayAppRule(true, repeatSeconds = 60)))
+        val json = RelayRuleStore.encode(config)
+        json.getJSONObject("apps").getJSONObject("app").put("repeatSeconds", 120)
+        assertEquals(config.copy(apps = mapOf("app" to RelayAppRule(true))), RelayRuleStore.decode(json))
+    }
+
     @Test fun callRuleRoundTripsAndDefaultsOffForOlderSettings() {
         val expected = RelayRuleConfig(calls = RelayCallRule(true, RelayPreset.LOW))
         val encoded = RelayRuleStore.encode(expected)
