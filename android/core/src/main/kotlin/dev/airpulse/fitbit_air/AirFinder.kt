@@ -62,13 +62,18 @@ internal class AirFinder(
             } catch (_: IllegalStateException) {
                 reset()
                 emit("searching")
+            } catch (error: RuntimeException) {
+                // Android's Bluetooth service died: search again rather than crash.
+                if (!AirBluetoothService.died(error)) throw error
+                reset()
+                emit("searching")
             }
             if (!closed) handler.postDelayed(this, 1000)
         }
     }
     private val callback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, state: Int) {
-            handler.post {
+            post {
                 if (closed || g !== gatt) return@post
                 if (status == BluetoothGatt.GATT_SUCCESS && state == BluetoothProfile.STATE_CONNECTED) {
                     connected = true
@@ -79,7 +84,7 @@ internal class AirFinder(
             }
         }
         override fun onReadRemoteRssi(g: BluetoothGatt, rssi: Int, status: Int) {
-            handler.post {
+            post {
                 if (closed || g !== gatt) return@post
                 requestedAt = 0L
                 if (status != BluetoothGatt.GATT_SUCCESS || rssi !in -127..-1) {
@@ -93,6 +98,16 @@ internal class AirFinder(
             }
         }
     }
+    /** Runs a callback on the main thread; a dead Bluetooth service means searching again. */
+    private fun post(block: () -> Unit) {
+        handler.post {
+            AirBluetoothService.guard({
+                reset()
+                emit("searching")
+            }) { block() }
+        }
+    }
+
     fun start() {
         AirLinkRelease.addListener(releaseListener)
         emit("searching")
@@ -118,8 +133,9 @@ internal class AirFinder(
         requestedAt = 0L
         lastReading = 0L
         smoothed = null
-        try { old?.disconnect() } catch (_: SecurityException) { }
-        old?.close()
+        // Both can throw when Android's Bluetooth service died; this cleanup is what recovers.
+        try { old?.disconnect() } catch (_: RuntimeException) { }
+        try { old?.close() } catch (_: RuntimeException) { }
     }
     fun close() {
         closed = true

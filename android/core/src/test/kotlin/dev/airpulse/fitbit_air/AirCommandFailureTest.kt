@@ -20,6 +20,10 @@ class AirCommandFailureTest {
         assertEquals("HAPTIC_FAILED", AirCommandFailure.code(wrapped, sent = true, answeredCode = "HAPTIC_FAILED"))
     }
 
+    /**
+     * GATT_DISCONNECTED keeps the warm link: it reconnects by itself (autoConnect).
+     * A dead Bluetooth service retires it separately, in FitbitAirClient.
+     */
     @Test fun `only links that did not answer are dropped`() {
         for (code in listOf("AIR_NO_REPLY", "HAPTIC_UNCONFIRMED", "HANDSHAKE_TIMEOUT", "DTLS", "TIMEOUT")) {
             assertTrue(AirCommandFailure.distrustsLink(code), code)
@@ -27,5 +31,8 @@ class AirCommandFailureTest {
         for (code in listOf("HAPTIC_TAP_FAILED", "BUSY", "CANCELLED", "GATT_DISCONNECTED", "AIR_NOT_FOUND")) {
             assertFalse(AirCommandFailure.distrustsLink(code), code)
         }
+        // Either way, an uncertain delivery is never replayed.
+        assertFalse("GATT_DISCONNECTED" in AirHapticDispatcher.unsentErrorCodes)
     }
+
 }
