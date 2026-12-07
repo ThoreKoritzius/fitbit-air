@@ -1416,18 +1416,16 @@ void main() {
       await tap(tester, 'nav-rules');
       await tap(tester, 'default-vibration');
       await tap(tester, 'preset-low');
-      expect(
-        find.textContaining('change your Air’s strength for every alert'),
-        findsOneWidget,
-      );
+      // The option itself says the strength stays.
+      expect(find.text('Your Air stays on low afterwards'), findsOneWidget);
       await tap(tester, 'preview-rule');
       expect(calls, contains('previewPreset'));
       expect(calls, isNot(contains('saveDefaultPreset')));
       expect(controller.settings.defaultPreset, VibrationPreset.single);
-      expect(
-        find.text('Your Air confirmed it. Did you feel it?'),
-        findsOneWidget,
-      );
+      expect(find.text('Sent'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(find.text('Try it'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     },
   );

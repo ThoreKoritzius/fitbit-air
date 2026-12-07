@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'demo_controller.dart';
 import 'relay_settings.dart';
@@ -61,6 +63,7 @@ class _VibrationEditorState extends State<_VibrationEditor> {
   bool working = false;
   String? error;
   String? feedback;
+  Timer? _sentTimer;
   @override
   void initState() {
     super.initState();
@@ -73,6 +76,7 @@ class _VibrationEditorState extends State<_VibrationEditor> {
 
   @override
   void dispose() {
+    _sentTimer?.cancel();
     widget.controller.removeListener(_refresh);
     super.dispose();
   }
@@ -90,7 +94,12 @@ class _VibrationEditorState extends State<_VibrationEditor> {
         Navigator.pop(context);
         return;
       }
-      setState(() => feedback = 'Your Air confirmed it. Did you feel it?');
+      setState(() => feedback = 'sent');
+      // Back to "Try it" after a moment, ready for the next try.
+      _sentTimer?.cancel();
+      _sentTimer = Timer(const Duration(seconds: 2), () {
+        if (mounted && feedback == 'sent') setState(() => feedback = null);
+      });
     } catch (_) {
       if (mounted) {
         setState(
@@ -108,6 +117,7 @@ class _VibrationEditorState extends State<_VibrationEditor> {
     final inherited =
         widget.inheritedPreset ?? widget.controller.settings.defaultPreset;
     final effective = selected ?? inherited;
+    final sent = feedback == 'sent';
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final controller = widget.controller;
@@ -162,16 +172,16 @@ class _VibrationEditorState extends State<_VibrationEditor> {
               children: [
                 SettingsSection(
                   title: 'Vibration',
-                  footer: effective.intensity != null
-                      ? 'Low and High change your Air’s strength for every '
-                            'alert after this one, until something changes it '
-                            'again.'
-                      : null,
                   children: [
                     RadioGroup<VibrationPreset?>(
                       groupValue: selected,
                       onChanged: (value) {
-                        if (!working) setState(() => selected = value);
+                        if (!working) {
+                          setState(() {
+                            selected = value;
+                            feedback = null;
+                          });
+                        }
                       },
                       child: Column(
                         children: [
@@ -218,14 +228,13 @@ class _VibrationEditorState extends State<_VibrationEditor> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (quiet || feedback != null || error != null)
+                  if (quiet || error != null)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 8),
                       child: Semantics(
                         liveRegion: true,
                         child: Text(
                           error ??
-                              feedback ??
                               'Resume notifications or leave quiet hours to try a vibration.',
                           textAlign: TextAlign.center,
                           style: TextStyle(
@@ -256,8 +265,15 @@ class _VibrationEditorState extends State<_VibrationEditor> {
                                     strokeWidth: 2,
                                   ),
                                 )
-                              : const Icon(Icons.vibration),
-                          label: Text(working ? 'Trying…' : 'Try it'),
+                              : Icon(sent ? Icons.check : Icons.vibration),
+                          // The result shows on the button itself.
+                          label: Text(
+                            working
+                                ? 'Trying…'
+                                : sent
+                                ? 'Sent'
+                                : 'Try it',
+                          ),
                         ),
                       ),
                       const SizedBox(width: 12),
