@@ -110,7 +110,10 @@ internal class AirWarmLink(private val context: Context) {
         if (closed || delegate != null) return false
         resubscribedAt = SystemClock.elapsedRealtime()
         repair.begin(resubscribedAt)
-        return subscribe(g)
+        // A dead Bluetooth service: not repaired, so the caller rebuilds the link.
+        var started = false
+        AirBluetoothService.guard({ setupFailed("Bluetooth service stopped") }) { started = subscribe(g) }
+        return started
     }
 
     /** Tracker traffic within the last [windowMillis], oldest first. */

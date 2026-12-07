@@ -767,8 +767,10 @@ internal class FitbitAirClient(context: Context) {
             // The idle link (~150 ms with peripheral latency) dominates the
             // handshake. Request the fast link now; the update needs several
             // slow radio events to take effect. closeTransport() releases it.
-            linkBoosted = connection.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH)
-            handler.post { if (gatt === connection) holdWhileChannelBusy(connection, device) }
+            AirBluetoothService.guard(::serviceDiedOffDispatch) {
+                linkBoosted = connection.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH)
+            }
+            guardedPost { if (gatt === connection) holdWhileChannelBusy(connection, device) }
             return
         }
         connectFresh(device, callback)
@@ -846,7 +848,12 @@ internal class FitbitAirClient(context: Context) {
             warmLinkAfterRelease(device.address)
         } else if (warmLink?.address != device.address) {
             warmLink?.close()
-            warmLink = AirWarmLink(appContext).also { it.start(device) }
+            warmLink = null
+            // Called straight from keepLinkWarm too: a dead Bluetooth service leaves no warm
+            // link, and the watchdog or Bluetooth coming back builds it later.
+            AirBluetoothService.guard(::serviceDiedOffDispatch) {
+                warmLink = AirWarmLink(appContext).also { it.start(device) }
+            }
             lastWarmLinkRebuild = SystemClock.elapsedRealtime()
         }
         if (adapterReceiver == null) {
@@ -857,7 +864,7 @@ internal class FitbitAirClient(context: Context) {
                         BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> {
                             if (warmLink?.gatt !== gatt) { warmLink?.close(); warmLink = null }
                         }
-                        BluetoothAdapter.STATE_ON -> handler.postDelayed({ rebuildWarmLink("bluetooth_on") }, 1_000L)
+                        BluetoothAdapter.STATE_ON -> guardedPost(1_000L) { rebuildWarmLink("bluetooth_on") }
                     }
                 }
             }
@@ -868,12 +875,21 @@ internal class FitbitAirClient(context: Context) {
             val watchdog = object : Runnable {
                 override fun run() {
                     if (!warmLinkWanted) return
-                    val now = SystemClock.elapsedRealtime()
-                    val link = warmLink
-                    if (link == null || (link.isStuck(now) && now - lastWarmLinkRebuild >= WARM_REBUILD_MIN_MS)) {
-                        rebuildWarmLink(if (link == null) "missing" else "stuck")
-                    } else if (pendingResult == null && link.delegate == null) {
-                        checkIdleWarmLink(link, now)
+                    // Repairs and rebuilds call into Bluetooth on the main thread: a dead
+                    // Bluetooth service drops the link instead of crashing the app, and the
+                    // watchdog keeps running to rebuild it once Bluetooth is back.
+                    AirBluetoothService.guard({ error ->
+                        android.util.Log.w("FitbitAir", "warm link repair: Bluetooth service stopped (${error.javaClass.simpleName})")
+                        AirTransportDiagnostics.recordLinkRecovery("bluetooth_service_died")
+                        if (pendingResult == null) { runCatching { warmLink?.close() }; warmLink = null }
+                    }) {
+                        val now = SystemClock.elapsedRealtime()
+                        val link = warmLink
+                        if (link == null || (link.isStuck(now) && now - lastWarmLinkRebuild >= WARM_REBUILD_MIN_MS)) {
+                            rebuildWarmLink(if (link == null) "missing" else "stuck")
+                        } else if (pendingResult == null && link.delegate == null) {
+                            checkIdleWarmLink(link, now)
+                        }
                     }
                     handler.postDelayed(this, WARM_WATCHDOG_MS)
                 }
@@ -1611,6 +1627,23 @@ internal class FitbitAirClient(context: Context) {
         finishError("GATT_DISCONNECTED", "Android's Bluetooth service stopped; delivery is uncertain.")
     }
 
+    /**
+     * Main-thread work outside the callback dispatcher that calls into Bluetooth:
+     * a dead Bluetooth service is handled by [serviceDiedOffDispatch], not a crash.
+     */
+    private fun guardedPost(delayMillis: Long = 0, block: () -> Unit) {
+        handler.postDelayed({ AirBluetoothService.guard(::serviceDiedOffDispatch) { block() } }, delayMillis)
+    }
+
+    /** A running command ends ([bluetoothServiceDied]); otherwise the warm link is dropped and rebuilt later. */
+    private fun serviceDiedOffDispatch(error: Throwable) {
+        if (pendingResult != null) return bluetoothServiceDied(error)
+        android.util.Log.w("FitbitAir", "warm link: Bluetooth service stopped (${error.javaClass.simpleName})")
+        AirTransportDiagnostics.recordLinkRecovery("bluetooth_service_died")
+        runCatching { warmLink?.close() }
+        warmLink = null
+    }
+
     /** Also called outside the callback dispatcher (retries), so it guards itself. */
     private fun writeNextPacket(activeGatt: BluetoothGatt?) = AirBluetoothService.guard({ error ->
         handler.post { if (gatt === activeGatt) bluetoothServiceDied(error) }
@@ -1871,7 +1904,7 @@ internal class FitbitAirClient(context: Context) {
         }
         if (warmLinkWanted && warmLink == null) {
             // rebuildWarmLink waits out a release itself ([AirLinkReset.warmLinkStep]).
-            handler.postDelayed({ if (warmLink == null) rebuildWarmLink("after_fallback") }, 1_000L)
+            guardedPost(1_000L) { if (warmLink == null) rebuildWarmLink("after_fallback") }
         }
         if (record) AirTransportDiagnostics.record(cleanupOperation ?: "Scan", trace.snapshot())
         cleanupOperation = null

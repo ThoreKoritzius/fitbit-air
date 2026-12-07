@@ -133,8 +133,9 @@ internal class AirFinder(
         requestedAt = 0L
         lastReading = 0L
         smoothed = null
+        // Both can throw when Android's Bluetooth service died; this cleanup is what recovers.
         try { old?.disconnect() } catch (_: RuntimeException) { }
-        old?.close()
+        try { old?.close() } catch (_: RuntimeException) { }
     }
     fun close() {
         closed = true
