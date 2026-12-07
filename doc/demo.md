@@ -242,7 +242,12 @@ people*. A call that gets through rings like any other call; quiet hours do not
 drop it from the burst queue. Outcomes are `through_quiet_hours` or
 `through_paused`; the report keeps only `quietHoursCallers` and
 `quietHoursRepeatCallers`. Stable keys: `quiet-callers`, `quiet-repeat`,
-`quiet-calls-note`.
+`quiet-calls-note` (on the Quiet hours page, linking to Incoming calls).
+
+Quiet hours is its own page (Rules → Quiet hours, or a long press on Home's
+Quiet hours action): status, a 24-hour bar of the window, and the schedule,
+saved on every change. Stable keys: `quiet-hours-page`, `quiet-day`,
+`quiet-status`, `quiet-enabled`, `quiet-start`, `quiet-end`.
 
 A ringing call takes priority over messages in the same queued burst. If a
 call stops ringing before dispatch, its vibration is skipped. Pause and quiet

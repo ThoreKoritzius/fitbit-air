@@ -1193,12 +1193,16 @@ void main() {
     expect(rules['endMinute'], 360);
     expect(find.textContaining('Quiet hours on'), findsOneWidget);
     expect(find.text('Quiet on'), findsOneWidget);
+    // It has an action, yet goes away on its own.
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Quiet hours on'), findsNothing);
     await tap(tester, 'home-quiet-hours');
     expect(rules['quietEnabled'], isFalse);
-    // A long press opens the times.
+    // A long press opens the Quiet hours page.
     await tester.longPress(find.byKey(const ValueKey('home-quiet-hours')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('save-quiet-hours')), findsOneWidget);
+    expect(find.byKey(const ValueKey('quiet-hours-page')), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -1449,9 +1453,13 @@ void main() {
     await mount(tester);
     await tap(tester, 'nav-rules');
     await tap(tester, 'quiet-hours');
+    // Its own page: the switch saves at once, like the other pages.
+    expect(find.byKey(const ValueKey('quiet-hours-page')), findsOneWidget);
     await tap(tester, 'quiet-enabled');
-    await tap(tester, 'save-quiet-hours');
     expect(controller.settings.quietEnabled, isTrue);
+    expect(find.byKey(const ValueKey('quiet-day')), findsOneWidget);
+    expect(find.byKey(const ValueKey('quiet-start')), findsOneWidget);
+    expect(find.byKey(const ValueKey('quiet-end')), findsOneWidget);
     expect(running, isTrue);
     expect(calls, isNot(contains('stop')));
     await tester.pumpWidget(const SizedBox());
@@ -1735,6 +1743,9 @@ void main() {
     // Quiet hours point to where calls are let through.
     await tap(tester, 'quiet-hours');
     expect(find.byKey(const ValueKey('quiet-calls-note')), findsOneWidget);
+    expect(find.text('Your people and repeat callers'), findsOneWidget);
+    await tap(tester, 'quiet-calls-note');
+    expect(find.byKey(const ValueKey('calls-scroll')), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 

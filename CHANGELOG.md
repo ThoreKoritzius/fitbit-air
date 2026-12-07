@@ -2,6 +2,11 @@
 
 ### Air Relay
 
+- **Quiet hours has its own page.** Rules → Quiet hours (or a long press on
+  Home's *Quiet hours*) shows whether it is quiet now and until when, a 24-hour
+  bar of the quiet window with the current time, the schedule (on/off, start,
+  end; changes save at once), and which calls still ring, linking to Incoming
+  calls.
 - **A cleaner Home.** One status card says whether notifications are on, why
   or until when, and shows the Air's connection and battery. The Start/Stop
   button stays; *Pause*, *Find my Air* and *Quiet hours* sit below it as three
