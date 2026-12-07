@@ -19,7 +19,7 @@ class CallsRow extends StatelessWidget {
       key: const ValueKey('call-vibration'),
       leading: const Icon(Icons.phone_in_talk_outlined),
       title: const Text('Incoming calls'),
-      subtitle: Text(callsSummary(state.settings)),
+      subtitle: RowSummary(callsSummary(state.settings)),
       trailing: const Icon(Icons.chevron_right),
       onTap: () => Navigator.of(context).push(
         MaterialPageRoute<void>(
@@ -30,19 +30,15 @@ class CallsRow extends StatelessWidget {
   }
 }
 
-/// "Rings until you answer · Only 2 callers", or "Off".
+/// Who may ring: "Everyone", "Only Mum", "Only 2 people", or "Off".
+/// How a call buzzes is on the Incoming calls page.
 String callsSummary(RelaySettings settings) {
   if (!settings.callAlertsEnabled) return 'Off';
-  return [callModeLabel(settings), ?callersLabel(settings)].join(' · ');
-}
-
-/// Who may ring, when only chosen callers may; null when everyone may.
-String? callersLabel(RelaySettings settings) {
-  if (!settings.callOnlyCallers) return null;
+  if (!settings.callOnlyCallers) return 'Everyone';
   return switch (settings.callers.length) {
     0 => 'Nobody chosen yet',
     1 => 'Only ${settings.callers.single.label}',
-    final n => 'Only $n callers',
+    final n => 'Only $n people',
   };
 }
 

@@ -1358,9 +1358,10 @@ void main() {
     rules.addAll({'callAlertsSupported': true, 'callAlertsEnabled': true});
     await mount(tester);
     await tap(tester, 'nav-rules');
+    expect(find.text('Everyone'), findsOneWidget);
+    await tap(tester, 'call-vibration');
     // Older settings without a mode ring.
     expect(find.text('Rings until you answer'), findsOneWidget);
-    await tap(tester, 'call-vibration');
     await tap(tester, 'call-mode');
     await tap(tester, 'call-mode-double');
     expect(rules['callPreset'], 'double');
@@ -1448,7 +1449,7 @@ void main() {
     rules.addAll({'callAlertsSupported': true, 'callAlertsEnabled': true});
     await mount(tester);
     await tap(tester, 'nav-rules');
-    expect(find.text('Rings until you answer'), findsOneWidget);
+    expect(find.text('Everyone'), findsOneWidget);
     await tap(tester, 'call-vibration');
     expect(find.byKey(const ValueKey('add-caller')), findsNothing);
     // Nobody chosen yet: choosing "only" goes straight to the contacts.
@@ -1464,10 +1465,7 @@ void main() {
     expect(find.byKey(const ValueKey('caller-b')), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
-    expect(
-      find.text('Rings until you answer · Only 2 callers'),
-      findsOneWidget,
-    );
+    expect(find.text('Only 2 people'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -1480,10 +1478,7 @@ void main() {
     });
     await mount(tester);
     await tap(tester, 'nav-rules');
-    expect(
-      find.text('Rings until you answer · Nobody chosen yet'),
-      findsOneWidget,
-    );
+    expect(find.text('Nobody chosen yet'), findsOneWidget);
     await tap(tester, 'call-vibration');
     expect(find.byKey(const ValueKey('callers-empty')), findsOneWidget);
     await tap(tester, 'add-caller');
@@ -1507,7 +1502,7 @@ void main() {
     });
     await mount(tester);
     await tap(tester, 'nav-rules');
-    expect(find.text('Rings until you answer · Only Mum'), findsOneWidget);
+    expect(find.text('Only Mum'), findsOneWidget);
     await tap(tester, 'call-vibration');
     await tap(tester, 'remove-caller-a');
     expect(find.textContaining('no calls will buzz'), findsOneWidget);

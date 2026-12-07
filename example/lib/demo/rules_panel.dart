@@ -53,7 +53,7 @@ class RulesPanel extends StatelessWidget {
               key: const ValueKey('app-picker'),
               leading: const Icon(Icons.apps),
               title: const Text('Apps'),
-              subtitle: Text(_appsSummary(state)),
+              subtitle: RowSummary(_appsSummary(state)),
               trailing: const Icon(Icons.chevron_right),
               onTap: () =>
                   _open(context, AppsPage(controller: state, perform: perform)),
@@ -63,7 +63,7 @@ class RulesPanel extends StatelessWidget {
               key: const ValueKey('keyword-rules'),
               leading: const Icon(Icons.label_important_outline),
               title: const Text('Keywords'),
-              subtitle: Text(keywordsSummary(settings)),
+              subtitle: RowSummary(keywordsSummary(settings)),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => _open(context, KeywordsPage(controller: state)),
             ),
@@ -80,7 +80,7 @@ class RulesPanel extends StatelessWidget {
               key: const ValueKey('default-vibration'),
               leading: const Icon(Icons.vibration),
               title: const Text('Default vibration'),
-              subtitle: Text(settings.defaultPreset.label),
+              subtitle: RowSummary(settings.defaultPreset.label),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => editVibration(
                 context,
@@ -95,7 +95,7 @@ class RulesPanel extends StatelessWidget {
               key: const ValueKey('message-tone-row'),
               leading: const Icon(Icons.auto_awesome_outlined),
               title: const Text('Message tone'),
-              subtitle: Text(messageToneSummary(settings)),
+              subtitle: RowSummary(messageToneSummary(settings)),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => _open(context, MessageTonePage(controller: state)),
             ),
@@ -108,9 +108,9 @@ class RulesPanel extends StatelessWidget {
               key: const ValueKey('quiet-hours'),
               leading: const Icon(Icons.bedtime_outlined),
               title: const Text('Quiet hours'),
-              subtitle: Text(
+              subtitle: RowSummary(
                 settings.quietEnabled
-                    ? '${formatMinute(context, settings.startMinute)} to ${formatMinute(context, settings.endMinute)} · Every day'
+                    ? '${formatMinute(context, settings.startMinute)} – ${formatMinute(context, settings.endMinute)}'
                     : 'Off',
               ),
               trailing: const Icon(Icons.chevron_right),
@@ -120,9 +120,7 @@ class RulesPanel extends StatelessWidget {
               key: const ValueKey('only-while-asleep'),
               secondary: const Icon(Icons.screen_lock_portrait),
               title: const Text('Only when the screen is off'),
-              subtitle: const Text(
-                'Stay quiet for notifications while you’re using the phone. Calls still buzz.',
-              ),
+              subtitle: const RowSummary('Calls still buzz'),
               value: settings.onlyWhileAsleep,
               onChanged: busy
                   ? null
@@ -175,10 +173,10 @@ String _appsSummary(DemoController state) {
         app['label']! as String,
   ];
   return switch (names.length) {
-    0 => 'None yet · Pick the apps that should buzz',
+    0 => 'None yet',
     1 => names.single,
     2 => '${names[0]} and ${names[1]}',
-    _ => '${names[0]}, ${names[1]} and ${names.length - 2} more',
+    _ => '${names[0]} and ${names.length - 1} more',
   };
 }
 

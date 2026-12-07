@@ -22,23 +22,19 @@ class ChatsRow extends StatelessWidget {
     final restricted = _chatApps(
       controller,
     ).where(settings.onlySavedChats.contains).toList();
-    final summary = [
-      if (saved == 1) '1 saved chat',
-      if (saved > 1) '$saved saved chats',
-      if (restricted.length == 1)
-        'Only saved chats in ${controller.appLabel(restricted.single)}',
-      if (restricted.length > 1)
-        'Only saved chats in ${restricted.length} apps',
-    ];
+    // One fact: "only saved chats" decides what buzzes, so it comes before the count.
+    final summary = switch ((restricted.length, saved)) {
+      (1, _) => 'Only saved chats in ${controller.appLabel(restricted.single)}',
+      (final apps, _) when apps > 1 => 'Only saved chats in $apps apps',
+      (_, 0) => 'None yet',
+      (_, 1) => '1 saved chat',
+      _ => '$saved saved chats',
+    };
     return ListTile(
       key: const ValueKey('conversation-picker'),
       leading: const Icon(Icons.forum_outlined),
       title: const Text('Chats'),
-      subtitle: Text(
-        summary.isEmpty
-            ? 'Give people and groups their own vibration'
-            : summary.join(' · '),
-      ),
+      subtitle: RowSummary(summary),
       trailing: const Icon(Icons.chevron_right),
       onTap: () => Navigator.of(context).push(
         MaterialPageRoute<void>(

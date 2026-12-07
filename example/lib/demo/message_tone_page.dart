@@ -11,7 +11,7 @@ String messageToneSummary(RelaySettings settings) => !settings.toneEnabled
     ? 'Off'
     : settings.toneUrgent == null
     ? 'On'
-    : 'On · Urgent: ${_presetName(settings.toneUrgent!)}';
+    : 'Urgent: ${_presetName(settings.toneUrgent!)}';
 
 String _presetName(VibrationPreset preset) =>
     preset == VibrationPreset.mute ? 'Silent' : preset.label;
