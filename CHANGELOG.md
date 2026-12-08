@@ -8,6 +8,8 @@
 - **Optimised resource shrinking**: Air Relay's release build runs R8 with
   `android.r8.optimizedResourceShrinking`, so code and resources are shrunk
   together, as Google Play recommends.
+- **Kotlin library on AGP 9:** `android/core/README.md` lists the two
+  `gradle.properties` flags a host app on AGP 9 needs to include the module.
 
 ## 0.5.0
 
