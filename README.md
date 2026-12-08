@@ -1,8 +1,9 @@
 # fitbit_air
 
-Experimental Flutter access to a Fitbit Air over its direct Android Bluetooth
+Experimental access to a Fitbit Air over its direct Android Bluetooth
 transport: haptic controls, live heart rate, device information, and connection
-diagnostics. Haptics are one use case, using this communication path:
+diagnostics. Use it as a Flutter plugin, or without Flutter from a
+[native Android app](#native-android-kotlin) in Kotlin. Haptics are one use case, using this communication path:
 
 ```text
 Flutter → Android BLE → Gattlink → DTLS bootstrap session → CoAP /settings → Air
@@ -22,27 +23,30 @@ same Android phone in the installed Google Health app.
 ## Air Relay
 
 <a href="https://play.google.com/store/apps/details?id=dev.airpulse.airrelay">
-  <img src="doc/images/air-relay-play-feature-graphic.png" alt="Fitbit Air Notifier (Air Relay): choose which phone notifications reach your Fitbit Air, with message filters and gentle vibration alerts" width="1024">
+  <img src="doc/images/air-relay-play-feature-graphic.png" alt="Air Relay: relay chosen phone notifications and calls to your Fitbit Air as vibrations" width="1024">
 </a>
 
-<img src="doc/images/air-relay-home.png" alt="Air Relay home screen showing notifications on, connection and battery status, and recent activity" width="280" align="right">
-
 The [example](example/) is **Air Relay**, a complete Android app built on this
-package: it turns phone notifications into a gentle vibration on your Fitbit Air.
+package: it turns the phone notifications and calls you choose into vibrations
+on your Fitbit Air.
 
 - **Choose what buzzes:** pick apps, people and groups in any chat app
   (WhatsApp, Signal, Telegram and others), or keywords and emoji, and give each
-  its own vibration (one pulse, two pulses, a strength, or silent).
-- **Stays out of the way:** bursts of messages merge into one follow-up buzz,
-  quiet hours and a timed pause silence it, and Google Health keeps syncing.
-- **Shows the Air's status:** connection, battery and recent deliveries at a
-  glance, with research tools under Device → Developer tools.
-- **Runs in the background** as a foreground service once you grant
-  notification access in its guided setup.
-- **Private by design:** no internet permission, no backup; notifications are
-  matched on the phone and never stored. See the [privacy policy](PRIVACY.md).
-
-<br clear="right">
+  its own vibration (one pulse, two pulses, a strength, or silent). Important
+  apps can *repeat until dismissed*.
+- **Calls:** the Air rings until you answer, decline or miss the call. Let
+  everyone ring or only the people you choose, and let them (and repeat
+  callers) through quiet hours.
+- **Stays out of the way:** daily quiet hours, a timed pause and *only when the
+  screen is off*; bursts of messages merge into one follow-up buzz, and Google
+  Health keeps syncing.
+- **Find my Air:** a live Bluetooth signal gauge, and *Ring my Air* when you
+  are close.
+- **Everything at a glance:** Home shows whether notifications are on, the
+  connection, battery, today's buzzes and what happened lately.
+- **Private by design:** no internet permission, no account, no backup;
+  notifications are matched on the phone and never stored. See the
+  [privacy policy](PRIVACY.md).
 
 Download **[Fitbit Air Notifier on Google Play](https://play.google.com/store/apps/details?id=dev.airpulse.airrelay)**.
 You can also get the signed APK from [GitHub releases](https://github.com/ThoreKoritzius/fitbit-air/releases)
@@ -79,6 +83,34 @@ dependencies:
 **Requirements:** an Android phone (arm64 tested) with the Fitbit Air paired in
 the Google Health app. The plugin declares the Bluetooth permissions; on
 Android 12+ the user is asked for Nearby devices access on first use.
+
+### Native Android (Kotlin)
+
+The Air logic lives in [`android/core`](android/core/), a plain Android library
+without Flutter, with the same operations, results and error codes as the Dart
+package; the Flutter plugin is a thin adapter over it. It is not published as
+an artifact yet, so include it as a Gradle module:
+
+```kotlin
+// settings.gradle.kts
+include(":fitbit_air_core")
+project(":fitbit_air_core").projectDir = file("path/to/fitbit-air/android/core")
+
+// app/build.gradle.kts
+dependencies { implementation(project(":fitbit_air_core")) }
+```
+
+```kotlin
+val air = FitbitAir(context)  // request FitbitAir.requiredPermissions() first
+
+air.tap { result ->
+    result.onSuccess { tap -> /* tap.verified */ }
+          .onFailure { error -> (error as FitbitAirException).code }
+}
+```
+
+See the [core library guide](android/core/README.md) for the notification
+dispatcher, the warm link and what is not available yet.
 
 ## Architecture
 
@@ -351,60 +383,13 @@ An accepted subscription alone does not guarantee data: the Air accepted it
 but sent nothing before sharing was active. `cancelOperation()` cancels reads
 and scans; haptic writes finish their verification before returning.
 
-### Experimental device events
+### Diagnostics and research
 
-Import `package:fitbit_air/fitbit_air_diagnostics.dart` to use
-`FitbitAirDiagnostics.watchDeviceEvents()`. This monitors a limited set of
-link-status and unclassified BLE characteristics, not the encrypted tracker
-channel. It enables notification subscriptions but sends no haptic/control
-commands. The demo keeps a bounded event log in memory only. Payloads may
-contain sensitive device data; do not upload them without user consent.
-
-These events are **not wrist-tap detection**. The first physical tap test was
-inconclusive: subscriptions succeeded, but the connection ended before any
-tap-related payload could be established. Cancel the stream before using
-other SDK operations. Health Connect and historical stats are deferred.
-
-`FitbitAirDiagnostics.watchSecureEvents()` observes incoming CoAP `events`
-POSTs for 30 seconds by default after its `ready` event. Research trials may
-set `durationSeconds` from 30 to 90; the total deadline is that duration plus
-15 seconds, so slow negotiation can shorten observation. Unlike the passive BLE monitor, it opens a separate
-Golden Gate session and acknowledges valid event POSTs. Startup/sync events
-were decoded on hardware; a user-reported double-tap sequence produced no
-identified tap event in the recorded window. This is **not a tap or on-wrist
-API**. Unknown IDs remain unknown; no settings, sync or haptic commands are
-sent. Cancel before another operation; Google Health coexistence is not
-guaranteed. The demo keeps only a bounded in-memory log.
-
-The monitor decodes both `events` and `eventsSecure`, acknowledging valid
-EventSet POSTs with `2.04` and rejecting malformed bodies with `4.00`.
-Five other source-traced incoming routes retain a `4.04` rejection response.
-The two event routes use the same bounded event-ID decoder; other probes expose only route,
-method and byte count. Both `WRS_OFF` and `WRS_ON` were received through
-`eventsSecure` during a user-confirmed removal/replacement trial in a bootstrap
-session. Tap correlation still needs confirmation. An `interrupted` event reports actual observation
-time before a transport error; an incomplete trial cannot establish that a
-gesture produces no event. The demo includes a separate wrist-presence trial
-with manual removal/replacement markers. Start it on the phone when ready.
-
-For typed, experimental presence events, use
-`FitbitAirDiagnostics.watchWristPresence()` from the diagnostics import. Each
-event has `state` (`AirWristPresence.onWrist` or `offWrist`), `receivedAt`, and
-`sourcePath`. It shares the monitor's 30-second window and transport ownership;
-it retains repeated reports and supplies no synthetic initial state. Phone
-receipt times do not establish the time the tracker detected a transition.
-
-`FitbitAirDiagnostics.probeReadOnlyResources()` checks a fixed GET allowlist
-and returns status/body length, never raw response bodies. On the tested Air,
-device info succeeded; alarms, live activity and sync status returned `4.01`.
-See [research notes](doc/research.md) for scope and limitations.
-
-`FitbitAirDiagnostics.probeBatteryAccess()` opens a separate Golden Gate
-session and performs a read-only GET of the device-info resource. Access was
-verified on the tested Air. It returns CoAP status and selected raw battery
-fields, not a verified percentage or voltage unit. This is an explicit research
-operation with the same Google Health coexistence caveat as other secure
-sessions; it is never run automatically by standard GATT reads.
+`package:fitbit_air/fitbit_air_diagnostics.dart` adds opt-in research streams
+and probes: device events, secure events, wrist presence, read-only resource
+and battery-access probes. They are **not** tap detection or stable APIs; see
+[diagnostics](doc/diagnostics.md) for what each one does and what has been
+verified.
 
 ## Background and notification integration
 
@@ -416,9 +401,10 @@ session establishment; long-term and deep-idle reliability remain unproven.
 The host app must provide message reception and lifecycle management;
 a phone notification alone does not trigger the Air. The example includes an
 optional [notification relay with an app selector](example/README.md#notifications--air-google-calendar-whatsapp-and-other-apps)
-with explicit notification-access setup and Start/Stop controls. The demo has
-Relay, Device and Lab screens, metadata-only relay history and structured trial
-exports; see the [demo and agent guide](doc/demo.md).
+with guided notification-access setup and an on/off switch on Home. The app
+has Home, Rules and Device tabs and a metadata-only activity history; GitHub
+builds add Developer tools and Lab trials with structured exports. See the
+[demo and agent guide](doc/demo.md).
 
 ## Native compatibility and provenance
 
@@ -459,11 +445,11 @@ Air's firmware can.
 - Firmware or Google Health updates may change the private protocol.
 - Do not use this package for medical or safety-critical behavior.
 
-## Name and trademarks
+## Trademarks
 
-The Dart package name `fitbit_air` was unclaimed on pub.dev when checked on
-2026-10-14. Availability is not a reservation until publication. Fitbit and
-Google are trademarks of their respective owners; this project is unaffiliated.
+Fitbit and Google are trademarks of their respective owners. This project is
+independent and not affiliated with, endorsed by or provided by Google or
+Fitbit.
 
 ## License
 
