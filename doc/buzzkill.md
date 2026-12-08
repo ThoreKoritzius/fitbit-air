@@ -9,14 +9,19 @@ that Air Relay turns into a vibration through its existing relay queue.
    want the phone to stay quiet: Air Relay buzzes for this trigger even though
    it normally skips silent notifications. Keep the category enabled so Android posts the
    notification. Allow Tasker to post notifications if prompted.
-2. In Air Relay, turn on **Tasker** under **Rules → Apps**, choose its
-   vibration, and start notifications. Run the task in Tasker and look for
-   **Buzzed** under **Latest** on Home. If it says **Kept quiet · Phone in
-   use**, turn off **Only when the screen is off** while you test.
+2. In Air Relay, open **Rules → BuzzKill via Tasker** and turn on **Tasker can
+   buzz your Air** (the same switch as Tasker under **Rules → Apps**; while it
+   is off, Air Relay ignores the trigger). Start notifications, run the task in
+   Tasker and look for **Buzzed** under **Latest** on Home.
 3. Enable **Allow External Access** in Tasker. In BuzzKill, create a rule with
    the conditions you want and choose **Trigger Tasker**. Select **Vibrate
    Fitbit Air**. Turn off direct Air Relay rules for apps handled by BuzzKill
    to avoid two vibrations for the same alert.
+
+If **Only when the screen is off** is on, a trigger that arrives while you use
+the phone is kept quiet (**Kept quiet · Phone in use**), like any other alert.
+BuzzKill rules often fire while the screen is on, so turn that rule off if you
+want them to buzz.
 
 Use the same title for every run. Tasker replaces the existing notification,
 and the timestamp lets Air Relay recognize a new run without vibrating twice

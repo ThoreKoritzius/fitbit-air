@@ -76,9 +76,13 @@ class RulesPanel extends StatelessWidget {
                 key: const ValueKey('tasker-bridge'),
                 leading: const Icon(Icons.bolt_outlined),
                 title: const Text('BuzzKill via Tasker'),
-                subtitle: const RowSummary('Let a BuzzKill rule buzz your Air'),
+                subtitle: RowSummary(
+                  state.selectedApps.contains(taskerPackage)
+                      ? 'Let a BuzzKill rule buzz your Air'
+                      : 'Tasker is off · Tap to set up',
+                ),
                 trailing: const Icon(Icons.chevron_right),
-                onTap: () => showTaskerSetup(context),
+                onTap: () => showTaskerSetup(context, state, perform),
               ),
           ],
         ),
