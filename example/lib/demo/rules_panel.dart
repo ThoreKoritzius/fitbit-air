@@ -7,6 +7,7 @@ import 'keywords_page.dart';
 import 'message_tone_page.dart';
 import 'quiet_hours_page.dart';
 import 'settings_section.dart';
+import 'tasker_setup.dart';
 import 'vibration_editor.dart';
 
 /// The Rules tab: an overview of what buzzes, how, and when it stays quiet.
@@ -70,6 +71,15 @@ class RulesPanel extends StatelessWidget {
             ),
             if (settings.callAlertsSupported)
               CallsRow(controller: state, perform: perform),
+            if (state.apps.any((app) => app['packageName'] == taskerPackage))
+              ListTile(
+                key: const ValueKey('tasker-bridge'),
+                leading: const Icon(Icons.bolt_outlined),
+                title: const Text('BuzzKill via Tasker'),
+                subtitle: const RowSummary('Let a BuzzKill rule buzz your Air'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => showTaskerSetup(context),
+              ),
           ],
         ),
         SettingsSection(

@@ -71,6 +71,18 @@ class CalendarNotificationListener : NotificationListenerService() {
             .onFailure { RelayConversations.captureError() }
         if (relay == null) return
         if (!relay.acceptsPackage(sbn.packageName)) return
+        if (sbn.packageName == TaskerRelaySignal.PACKAGE &&
+            TaskerRelaySignal.isTriggerTitle(sbn.notification.extras.getCharSequence(Notification.EXTRA_TITLE))) {
+            // An explicit trigger from a Tasker task (e.g. a BuzzKill rule). Its channel may be
+            // silent on purpose, so the silent policy does not apply; the fresh timestamp in its
+            // text tells a new run from a redelivered update of the same notification.
+            val timestamp = TaskerRelaySignal.timestamp(
+                sbn.notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString(), sbn.postTime,
+            ) ?: return
+            relay.onAlert(sbn.packageName, sbn.key, sbn.postTime, sbn.isOngoing, summary = false,
+                messageTimestamp = timestamp, conversationIds = emptySet())
+            return
+        }
         val ranking = runCatching {
             NotificationListenerService.Ranking().takeIf { currentRanking?.getRanking(sbn.key, it) == true }
         }.getOrNull()
