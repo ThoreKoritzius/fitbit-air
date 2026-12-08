@@ -1,8 +1,9 @@
 # fitbit_air
 
-Experimental Flutter access to a Fitbit Air over its direct Android Bluetooth
+Experimental access to a Fitbit Air over its direct Android Bluetooth
 transport: haptic controls, live heart rate, device information, and connection
-diagnostics. Haptics are one use case, using this communication path:
+diagnostics. Use it as a Flutter plugin, or without Flutter from a
+[native Android app](#native-android-kotlin) in Kotlin. Haptics are one use case, using this communication path:
 
 ```text
 Flutter → Android BLE → Gattlink → DTLS bootstrap session → CoAP /settings → Air
@@ -82,6 +83,34 @@ dependencies:
 **Requirements:** an Android phone (arm64 tested) with the Fitbit Air paired in
 the Google Health app. The plugin declares the Bluetooth permissions; on
 Android 12+ the user is asked for Nearby devices access on first use.
+
+### Native Android (Kotlin)
+
+The Air logic lives in [`android/core`](android/core/), a plain Android library
+without Flutter, with the same operations, results and error codes as the Dart
+package; the Flutter plugin is a thin adapter over it. It is not published as
+an artifact yet, so include it as a Gradle module:
+
+```kotlin
+// settings.gradle.kts
+include(":fitbit_air_core")
+project(":fitbit_air_core").projectDir = file("path/to/fitbit-air/android/core")
+
+// app/build.gradle.kts
+dependencies { implementation(project(":fitbit_air_core")) }
+```
+
+```kotlin
+val air = FitbitAir(context)  // request FitbitAir.requiredPermissions() first
+
+air.tap { result ->
+    result.onSuccess { tap -> /* tap.verified */ }
+          .onFailure { error -> (error as FitbitAirException).code }
+}
+```
+
+See the [core library guide](android/core/README.md) for the notification
+dispatcher, the warm link and what is not available yet.
 
 ## Architecture
 
