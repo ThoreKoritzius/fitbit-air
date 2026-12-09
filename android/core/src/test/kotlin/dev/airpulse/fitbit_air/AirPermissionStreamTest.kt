@@ -44,11 +44,30 @@ class AirPermissionStreamTest {
         // A scan caller waits for the connect prompt to finish before launching its own.
         assertEquals(null, queue.enqueue(needsScan = true, reply("scan")) { ran += "scan" })
 
-        assertEquals(true, queue.onResult(granted = true))
+        assertEquals(true, queue.onResult { true })
         assertEquals(listOf("a", "b"), ran)
         assertEquals(emptyList<String>(), errors)
 
-        assertEquals(null, queue.onResult(granted = false))
+        assertEquals(null, queue.onResult { false })
+        assertEquals(listOf("scan:BLUETOOTH_PERMISSION"), errors)
+    }
+
+    @Test fun `partial grant lets connect-only callers succeed while failing only scan callers`() {
+        val queue = AirPermissionQueue()
+        val ran = mutableListOf<String>()
+        val errors = mutableListOf<String>()
+        fun reply(tag: String) = object : AirReply {
+            override fun success(value: Any?) {}
+            override fun error(code: String, message: String) { errors += "$tag:$code" }
+        }
+
+        // Scan prompt starts, then a connect-only caller joins the same in-flight prompt.
+        assertEquals(true, queue.enqueue(needsScan = true, reply("scan")) { ran += "scan" })
+        assertEquals(null, queue.enqueue(needsScan = false, reply("connect")) { ran += "connect" })
+
+        // Android grants BLUETOOTH_CONNECT (!needsScan) but denies BLUETOOTH_SCAN (needsScan).
+        assertEquals(null, queue.onResult { needsScan -> !needsScan })
+        assertEquals(listOf("connect"), ran)
         assertEquals(listOf("scan:BLUETOOTH_PERMISSION"), errors)
     }
 

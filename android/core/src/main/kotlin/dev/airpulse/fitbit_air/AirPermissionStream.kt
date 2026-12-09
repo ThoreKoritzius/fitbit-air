@@ -82,17 +82,21 @@ internal class AirPermissionQueue {
     }
 
     /**
-     * Completes the active OS prompt. Runs or fails all entries in that batch,
-     * then returns the `needsScan` flag for the next queued batch (if any).
+     * Completes the active OS prompt. Checks [hasPermission] per entry so a
+     * partial grant (e.g. connect granted, scan denied) lets connect-only
+     * callers proceed while failing only the scan callers. Returns the
+     * `needsScan` flag for the next queued batch (if any).
      */
-    fun onResult(granted: Boolean): Boolean? {
+    fun onResult(hasPermission: (needsScan: Boolean) -> Boolean): Boolean? {
         val batch = inFlight.toList()
         inFlight.clear()
         activeNeedsScan = null
-        if (granted) {
-            batch.forEach { it.action() }
-        } else {
-            batch.forEach { it.reply.error("BLUETOOTH_PERMISSION", "Nearby devices permission is required.") }
+        for (entry in batch) {
+            if (hasPermission(entry.needsScan)) {
+                entry.action()
+            } else {
+                entry.reply.error("BLUETOOTH_PERMISSION", "Nearby devices permission is required.")
+            }
         }
         if (waiting.isEmpty()) return null
         val next = waiting.toList()

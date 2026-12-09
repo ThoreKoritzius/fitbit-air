@@ -4,6 +4,7 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -41,22 +42,21 @@ suspend fun FitbitAir.awaitTap(intensity: HapticIntensity? = null): TapResult =
     awaitResult { tap(intensity, it) }
 
 /**
- * Rings the Air inside one secure session. Cancelling the coroutine stops the
- * ring cleanly (restoring the wearer's strength).
+ * Rings the Air inside one secure session. Cancelling the coroutine stops only
+ * this ring request (never an unrelated active ring) and prevents starting a
+ * ring if the caller was already cancelled.
  */
 suspend fun FitbitAir.awaitRing(
     intensity: HapticIntensity? = null,
     gapMillis: Long = 700,
     maxMillis: Long = 45_000,
     pulses: Int? = null,
-): AirRingResult = suspendCancellableCoroutine { cont ->
-    cont.invokeOnCancellation { stopRing() }
-    ring(intensity, gapMillis, maxMillis, pulses) { result ->
-        if (cont.isActive) {
-            result.fold(cont::resume, cont::resumeWithException)
-        }
-    }
-}
+): AirRingResult = awaitRingWith(
+    start = { token, isCancelled, cb ->
+        ringWithToken(token, isCancelled, intensity, gapMillis, maxMillis, pulses, cb)
+    },
+    stop = { token -> stopRing(token) },
+)
 
 suspend fun FitbitAir.awaitPulse(): HapticChangeResult = awaitResult(::pulse)
 
@@ -70,34 +70,48 @@ suspend fun FitbitAir.awaitCancelOperation() = awaitResult<Unit>(::cancelOperati
 /** Submits [command] through this dispatcher and suspends until its [AirHapticDispatchResult]. */
 suspend fun AirHapticDispatcher.awaitSubmit(command: AirHapticCommand): AirHapticDispatchResult =
     suspendCancellableCoroutine { cont ->
+        if (!cont.isActive) return@suspendCancellableCoroutine
         submit(command) { result ->
             if (cont.isActive) cont.resume(result)
         }
     }
 
-/** Cold [Flow] of heart-rate measurements; cancels the underlying subscription when collection stops. */
+/**
+ * Cold [Flow] of heart-rate measurements. Completes cleanly if replaced by a
+ * newer collector or when [FitbitAir.close] is called.
+ */
 fun FitbitAir.heartRateFlow(deviceId: String? = null): Flow<AirHeartRate> = callbackFlow {
-    val subscription = watchHeartRate(
+    val subscription = watchHeartRateInternal(
         deviceId = deviceId,
         onError = { close(it) },
+        onClosed = { close() },
         onReading = { trySend(it) },
     )
     awaitClose { subscription.cancel() }
 }
 
-/** Cold [Flow] of Air Bluetooth connection state changes. */
+/**
+ * Cold [Flow] of Air Bluetooth connection state changes. Completes cleanly if
+ * replaced by a newer collector or when [FitbitAir.close] is called.
+ */
 fun FitbitAir.connectionFlow(): Flow<AirConnectionEvent> = callbackFlow {
-    val subscription = watchConnection(
+    val subscription = watchConnectionInternal(
         onError = { close(it) },
+        onClosed = { close() },
         onEvent = { trySend(it) },
     )
     awaitClose { subscription.cancel() }
 }
 
-/** Cold [Flow] of live proximity readings for finding a misplaced Air. */
+/**
+ * Cold [Flow] of live proximity readings for finding a misplaced Air.
+ * Completes cleanly if replaced by a newer collector or when [FitbitAir.close]
+ * is called.
+ */
 fun FitbitAir.proximityFlow(): Flow<AirFinderReading> = callbackFlow {
-    val subscription = watchProximity(
+    val subscription = watchProximityInternal(
         onError = { close(it) },
+        onClosed = { close() },
         onReading = { trySend(it) },
     )
     awaitClose { subscription.cancel() }
@@ -106,7 +120,27 @@ fun FitbitAir.proximityFlow(): Flow<AirFinderReading> = callbackFlow {
 internal suspend inline fun <T> awaitResult(
     crossinline start: ((Result<T>) -> Unit) -> Unit,
 ): T = suspendCancellableCoroutine { cont ->
+    if (!cont.isActive) return@suspendCancellableCoroutine
     start { result ->
+        if (cont.isActive) {
+            result.fold(cont::resume, cont::resumeWithException)
+        }
+    }
+}
+
+internal suspend fun awaitRingWith(
+    start: (token: Any, isCancelled: () -> Boolean, callback: (Result<AirRingResult>) -> Unit) -> Unit,
+    stop: (token: Any) -> Unit,
+): AirRingResult = suspendCancellableCoroutine { cont ->
+    if (!cont.isActive) return@suspendCancellableCoroutine
+    val token = Any()
+    val cancelled = AtomicBoolean(false)
+    cont.invokeOnCancellation {
+        cancelled.set(true)
+        stop(token)
+    }
+    if (!cont.isActive || cancelled.get()) return@suspendCancellableCoroutine
+    start(token, cancelled::get) { result ->
         if (cont.isActive) {
             result.fold(cont::resume, cont::resumeWithException)
         }

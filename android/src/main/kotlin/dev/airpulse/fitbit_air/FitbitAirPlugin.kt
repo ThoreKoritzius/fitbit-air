@@ -24,10 +24,11 @@ class FitbitAirPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHa
     private var activity: Activity? = null
     private var activityBinding: ActivityPluginBinding? = null
     private val permissionQueue = AirPermissionQueue()
-    private val permissionListener = RequestPermissionsResultListener { requestCode, _, grantResults ->
+    private val permissionListener = RequestPermissionsResultListener { requestCode, _, _ ->
         if (requestCode != PERMISSION_REQUEST) return@RequestPermissionsResultListener false
-        val granted = grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }
-        val nextNeedsScan = permissionQueue.onResult(granted)
+        val nextNeedsScan = permissionQueue.onResult { needsScan ->
+            FitbitAirClient.hasPermissions(appContext, needsScan)
+        }
         if (nextNeedsScan != null) {
             val host = activity
             if (host == null) permissionQueue.cancelAll()

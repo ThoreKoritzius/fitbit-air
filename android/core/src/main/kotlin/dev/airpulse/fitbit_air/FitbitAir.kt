@@ -115,8 +115,25 @@ class FitbitAir @JvmOverloads constructor(
         client.ring(intensity?.wireValue, gapMillis, maxMillis, pulses, map(callback, AirParse::ring))
     }
 
+    /** Token-scoped ring for coroutine cancellation; skips starting if [isCancelled] is already true. */
+    internal fun ringWithToken(
+        token: Any,
+        isCancelled: () -> Boolean,
+        intensity: HapticIntensity? = null,
+        gapMillis: Long = 700,
+        maxMillis: Long = 45_000,
+        pulses: Int? = null,
+        callback: (Result<AirRingResult>) -> Unit,
+    ) = onMain {
+        if (isCancelled()) return@onMain
+        client.ring(intensity?.wireValue, gapMillis, maxMillis, pulses, map(callback, AirParse::ring), token)
+    }
+
     /** Stops the running ring; it then restores and its callback reports. */
     fun stopRing() = onMain { client.stopRing() }
+
+    /** Stops only the ring identified by [token]. */
+    internal fun stopRing(token: Any) = onMain { client.stopRing(token) }
 
     /** One pulse by switching to the other strength, which is kept. */
     fun pulse(callback: (Result<HapticChangeResult>) -> Unit) = onMain {
@@ -155,21 +172,40 @@ class FitbitAir @JvmOverloads constructor(
         deviceId: String? = null,
         onError: (FitbitAirException) -> Unit = {},
         onReading: (AirHeartRate) -> Unit,
-    ): AirSubscription = watch(Stream.HEART_RATE, AirParse::heartRate, onReading, onError,
+    ): AirSubscription = watchHeartRateInternal(deviceId, onError, onClosed = {}, onReading = onReading)
+
+    internal fun watchHeartRateInternal(
+        deviceId: String? = null,
+        onError: (FitbitAirException) -> Unit = {},
+        onClosed: () -> Unit = {},
+        onReading: (AirHeartRate) -> Unit,
+    ): AirSubscription = watch(Stream.HEART_RATE, AirParse::heartRate, onReading, onError, onClosed,
         start = { client.listenHeartRate(deviceId, it) }, stop = client::cancelHeartRate)
 
     /** The Air's connection state, now and on every change, until cancelled. */
     fun watchConnection(
         onError: (FitbitAirException) -> Unit = {},
         onEvent: (AirConnectionEvent) -> Unit,
-    ): AirSubscription = watch(Stream.CONNECTION, AirParse::connection, onEvent, onError,
+    ): AirSubscription = watchConnectionInternal(onError, onClosed = {}, onEvent = onEvent)
+
+    internal fun watchConnectionInternal(
+        onError: (FitbitAirException) -> Unit = {},
+        onClosed: () -> Unit = {},
+        onEvent: (AirConnectionEvent) -> Unit,
+    ): AirSubscription = watch(Stream.CONNECTION, AirParse::connection, onEvent, onError, onClosed,
         start = client::listenConnection, stop = client::cancelConnection)
 
     /** Signal readings for finding a misplaced Air, until cancelled. */
     fun watchProximity(
         onError: (FitbitAirException) -> Unit = {},
         onReading: (AirFinderReading) -> Unit,
-    ): AirSubscription = watch(Stream.FINDER, AirParse::finder, onReading, onError,
+    ): AirSubscription = watchProximityInternal(onError, onClosed = {}, onReading = onReading)
+
+    internal fun watchProximityInternal(
+        onError: (FitbitAirException) -> Unit = {},
+        onClosed: () -> Unit = {},
+        onReading: (AirFinderReading) -> Unit,
+    ): AirSubscription = watch(Stream.FINDER, AirParse::finder, onReading, onError, onClosed,
         start = client::listenFinder, stop = client::cancelFinder)
 
     /** Cancels reads and subscriptions. In-flight writes finish verification and
@@ -186,9 +222,10 @@ class FitbitAir @JvmOverloads constructor(
         parse: (Map<*, *>) -> T,
         onValue: (T) -> Unit,
         onError: (FitbitAirException) -> Unit,
+        onClosed: () -> Unit,
         start: (AirEventSink) -> Unit,
         stop: () -> Unit,
-    ): AirSubscription = streams.watch(stream, parse, onValue, onError, start, stop)
+    ): AirSubscription = streams.watch(stream, parse, onValue, onError, start, stop, onClosed)
 
     companion object {
         /** The runtime permissions to hold before calling; [needsScan] for [scanHeartRateDevices]. */
@@ -229,8 +266,10 @@ internal class AirStreamHub(
     private val isMainThread: () -> Boolean,
     private val postMain: (() -> Unit) -> Unit,
 ) {
+    private class Registration(val sink: AirEventSink, val terminate: () -> Unit)
+
     /** The live sink per stream, so cancelling an old subscription leaves a newer one running. */
-    private val current = mutableMapOf<Any, AirEventSink>()
+    private val current = mutableMapOf<Any, Registration>()
 
     fun onMain(action: () -> Unit) {
         if (isMainThread()) action() else postMain(action)
@@ -238,7 +277,12 @@ internal class AirStreamHub(
 
     fun post(action: () -> Unit) = postMain(action)
 
-    fun clear() = current.clear()
+    /** Completes and removes every active stream registration (e.g. on [FitbitAir.close]). */
+    fun clear() {
+        val active = current.values.toList()
+        current.clear()
+        active.forEach { it.terminate() }
+    }
 
     fun <T> watch(
         stream: Any,
@@ -247,12 +291,22 @@ internal class AirStreamHub(
         onError: (FitbitAirException) -> Unit,
         start: (AirEventSink) -> Unit,
         stop: () -> Unit,
+        onClosed: () -> Unit = {},
     ): AirSubscription {
         // Events are posted, so none arrives before this returns the subscription,
         // and none after it was cancelled.
+        var ended = false
+        var closedNotified = false
+        fun notifyClosed() {
+            ended = true
+            if (!closedNotified) {
+                closedNotified = true
+                onClosed()
+            }
+        }
         val sink = object : AirEventSink {
-            @Volatile var ended = false
-            private fun live() = !ended && current[stream] === this
+            @Volatile var cancelled = false
+            private fun live() = !cancelled && !ended && current[stream]?.sink === this
             override fun success(event: Any?) = postMain {
                 if (!live()) return@postMain
                 // Like Dart: an event that cannot be read is reported; the stream goes on.
@@ -264,23 +318,34 @@ internal class AirStreamHub(
                 if (live()) onError(FitbitAirException(code, message))
             }
             override fun endOfStream() = postMain {
-                if (current[stream] === this) current.remove(stream)
-                ended = true
+                if (current[stream]?.sink === this) current.remove(stream)
+                notifyClosed()
             }
         }
+        val registration = Registration(sink) {
+            sink.cancelled = true
+            notifyClosed()
+        }
         onMain {
-            if (sink.ended) return@onMain
-            if (current.remove(stream) != null) stop()
-            current[stream] = sink
+            if (sink.cancelled) {
+                notifyClosed()
+                return@onMain
+            }
+            current.remove(stream)?.let { displaced ->
+                displaced.terminate()
+                stop()
+            }
+            current[stream] = registration
             start(sink)
         }
         return AirSubscription {
-            sink.ended = true
+            sink.cancelled = true
             onMain {
-                if (current[stream] === sink) {
+                if (current[stream]?.sink === sink) {
                     current.remove(stream)
                     stop()
                 }
+                notifyClosed()
             }
         }
     }

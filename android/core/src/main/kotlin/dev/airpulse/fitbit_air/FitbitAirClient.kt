@@ -188,6 +188,7 @@ internal class FitbitAirClient(context: Context) {
     /** Selects a specific bonded Air by Bluetooth address, or clears selection when null. */
     fun setTargetDevice(deviceId: String?, reply: AirReply) {
         if (closed) return reply.error("CANCELLED", "Fitbit Air client is closed.")
+        if (isBusy) return reply.error("BUSY", "Cannot change target device while an operation is pending.")
         if (deviceId != null && !BluetoothAdapter.checkBluetoothAddress(deviceId)) {
             return reply.error("INVALID_DEVICE", "Provide a valid Bluetooth address or null.")
         }
@@ -256,7 +257,14 @@ internal class FitbitAirClient(context: Context) {
      * Pulses inside one secure session every [gapMillis] until [stopRing],
      * [cancelOperation], [maxMillis] or [pulses].
      */
-    fun ring(intensity: Int?, gapMillis: Long = 700, maxMillis: Long = 45_000, pulses: Int? = null, reply: AirReply) {
+    fun ring(
+        intensity: Int?,
+        gapMillis: Long = 700,
+        maxMillis: Long = 45_000,
+        pulses: Int? = null,
+        reply: AirReply,
+        token: Any? = null,
+    ) {
         when {
             pulses != null && pulses !in 1..100 ->
                 reply.error("INVALID_PULSES", "A ring is 1-100 pulses, or unbounded.")
@@ -268,19 +276,24 @@ internal class FitbitAirClient(context: Context) {
                 reply.error("INVALID_DURATION", "A ring must last 1-300 seconds.")
             else -> withBluetoothPermission(reply) {
                 ringStopRequested = false
-                startOperation(reply, Operation.Ring(intensity, gapMillis, maxMillis, pulses))
+                startOperation(reply, Operation.Ring(intensity, gapMillis, maxMillis, pulses, token))
             }
         }
     }
 
     /**
      * Stops the running ring; never refused, since the wearer is being
-     * buzzed. A stray stop must not end a later, unrelated ring.
+     * buzzed. When [token] is non-null, stops only the ring carrying that
+     * token so cancelling one caller cannot interrupt an unrelated active ring.
      */
-    fun stopRing() {
-        if (activeOperation is Operation.Ring) ringStopRequested = true
-        // A ring still waiting for a link release never starts ([stopWaitingRing]).
-        else stopWaitingRing(deferredStart)
+    fun stopRing(token: Any? = null) {
+        val current = activeOperation as? Operation.Ring
+        if (current != null && (token == null || current.token === token)) {
+            ringStopRequested = true
+        } else {
+            // A ring still waiting for a link release never starts ([stopWaitingRing]).
+            stopWaitingRing(deferredStart, token)
+        }
     }
 
     // Streams. Each listen replaces the previous listener of that stream.
@@ -593,13 +606,15 @@ internal class FitbitAirClient(context: Context) {
         }
         // The Air's link is being let go of; starting now would grab the stale link again.
         // Waiting is tracked, so cancelling or closing fails it and it never starts.
+        // Capture the resolved address so a later target change cannot redirect this operation.
         val address = deviceId ?: findBondedAir()?.address
         val wait = AirLinkRelease.remaining(address, SystemClock.elapsedRealtime())
         if (wait > 0) {
+            val capturedAddress = address
             // The permission is checked again when it resumes: revoked meanwhile, the
             // command gets BLUETOOTH_PERMISSION once instead of a crash.
             deferredStart.defer(operation, wait, result) {
-                withBluetoothPermission(result) { startOperation(result, operation, deviceId) }
+                withBluetoothPermission(result) { startOperation(result, operation, capturedAddress) }
             }
             return
         }
@@ -1975,8 +1990,8 @@ internal class FitbitAirClient(context: Context) {
          * [stopRing] for a ring still waiting for a link release: it never
          * starts, and reports zero pulses like a ring stopped before its first.
          */
-        internal fun stopWaitingRing(deferred: AirDeferredStart<Operation>): Boolean =
-            deferred.complete(STOPPED_BEFORE_START) { it is Operation.Ring }
+        internal fun stopWaitingRing(deferred: AirDeferredStart<Operation>, token: Any? = null): Boolean =
+            deferred.complete(STOPPED_BEFORE_START) { it is Operation.Ring && (token == null || it.token === token) }
 
         /** Unsubscribing a stream drops its own waiting start, never another operation's. */
         internal fun cancelWaitingStream(deferred: AirDeferredStart<Operation>, stream: Operation): Boolean =
@@ -2066,6 +2081,8 @@ internal class FitbitAirClient(context: Context) {
             val maxMillis: Long,
             /** Stop after this many pulses; null keeps going until stopped. */
             val pulses: Int?,
+            /** Optional per-request token so coroutine cancellation only stops its own ring. */
+            val token: Any? = null,
         ) : Operation
     }
 }
