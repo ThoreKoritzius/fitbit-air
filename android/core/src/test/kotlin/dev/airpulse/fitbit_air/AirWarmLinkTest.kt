@@ -127,4 +127,48 @@ class AirWarmLinkTest {
             ),
         )
     }
+
+    @Test fun `warm rebuild defers when a fresh command is running and runs once idle`() {
+        val linkA = Any()
+        val linkB = Any()
+        // Timer fires while an unrelated command is running: defer instead of dropping recovery.
+        assertEquals(
+            FitbitAirClient.RebuildAction.DEFER,
+            FitbitAirClient.warmRebuildAction(
+                active = true,
+                currentLink = linkA,
+                sourceLink = linkA,
+                sourceReady = false,
+                operationRunning = true,
+            ),
+        )
+        // Command finished and link A is still not ready: rebuild now.
+        assertEquals(
+            FitbitAirClient.RebuildAction.RUN,
+            FitbitAirClient.warmRebuildAction(
+                active = true,
+                currentLink = linkA,
+                sourceLink = linkA,
+                sourceReady = false,
+                operationRunning = false,
+            ),
+        )
+        // Replaced by link B meanwhile: deferred rebuild for A is skipped.
+        assertEquals(
+            FitbitAirClient.RebuildAction.SKIP,
+            FitbitAirClient.warmRebuildAction(
+                active = true,
+                currentLink = linkB,
+                sourceLink = linkA,
+                sourceReady = false,
+                operationRunning = false,
+            ),
+        )
+    }
+
+    @Test fun `declined low-power priority requests retry a bounded number of times`() {
+        assertTrue(FitbitAirClient.shouldRetryPriorityDowngrade(0))
+        assertTrue(FitbitAirClient.shouldRetryPriorityDowngrade(1))
+        assertFalse(FitbitAirClient.shouldRetryPriorityDowngrade(2))
+    }
 }

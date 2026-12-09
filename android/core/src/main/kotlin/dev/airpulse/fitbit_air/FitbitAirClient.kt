@@ -75,6 +75,7 @@ internal class FitbitAirClient(context: Context) {
     private var warmLinkWatchdog: Runnable? = null
     private var warmLinkRebuildRetry: Runnable? = null
     private var warmLinkRebuildSource: AirWarmLink? = null
+    private var deferredWarmRebuild: Pair<AirWarmLink, String>? = null
     private var warmLinkRebuildAttempts = 0
     private var adapterReceiver: BroadcastReceiver? = null
     private var lastWarmLinkRebuild = 0L
@@ -979,19 +980,29 @@ internal class FitbitAirClient(context: Context) {
         warmLinkRebuildRetry?.let(handler::removeCallbacks)
         warmLinkRebuildRetry = null
         warmLinkRebuildSource = null
+        deferredWarmRebuild = null
     }
 
     /** Schedules a bounded-backoff warm-link rebuild tied to [source]. */
     private fun scheduleWarmLinkRebuild(source: AirWarmLink, reason: String) {
         if (!warmLinkWanted || closed || warmLink !== source) return
         if (warmLinkRebuildRetry != null && warmLinkRebuildSource === source) return
+        if (deferredWarmRebuild?.first === source) return
         val delay = warmRebuildDelayMillis(warmLinkRebuildAttempts++) ?: return
         cancelWarmLinkRebuild()
         val retry = Runnable {
             warmLinkRebuildRetry = null
             warmLinkRebuildSource = null
-            if (shouldRunWarmRebuild(warmLinkWanted && !closed, currentLink = warmLink, sourceLink = source, sourceReady = source.ready)) {
-                rebuildWarmLink(reason)
+            when (warmRebuildAction(
+                active = warmLinkWanted && !closed,
+                currentLink = warmLink,
+                sourceLink = source,
+                sourceReady = source.ready,
+                operationRunning = pendingResult != null,
+            )) {
+                RebuildAction.RUN -> rebuildWarmLink(reason)
+                RebuildAction.DEFER -> deferredWarmRebuild = source to reason
+                RebuildAction.SKIP -> Unit
             }
         }
         warmLinkRebuildRetry = retry
@@ -1006,7 +1017,7 @@ internal class FitbitAirClient(context: Context) {
     }
 
     /** Restores low-power link priority after a brief idle window so back-to-back commands stay fast. */
-    private fun scheduleLinkPriorityCooldown(connection: BluetoothGatt) {
+    private fun scheduleLinkPriorityCooldown(connection: BluetoothGatt, declinedAttempts: Int = 0) {
         cancelLinkPriorityCooldown()
         val cooldown = Runnable {
             linkPriorityCooldown = null
@@ -1019,12 +1030,19 @@ internal class FitbitAirClient(context: Context) {
                 usingWarmLink = usingWarmLink,
             )) {
                 CooldownAction.DOWNGRADE -> {
+                    var accepted = false
                     AirBluetoothService.guard(::serviceDiedOffDispatch) {
-                        connection.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_LOW_POWER)
+                        accepted = connection.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_LOW_POWER)
                     }
-                    if (boostedGatt === connection) boostedGatt = null
+                    if (accepted) {
+                        if (boostedGatt === connection) boostedGatt = null
+                    } else if (shouldRetryPriorityDowngrade(declinedAttempts)) {
+                        scheduleLinkPriorityCooldown(connection, declinedAttempts + 1)
+                    } else if (boostedGatt === connection) {
+                        boostedGatt = null
+                    }
                 }
-                CooldownAction.RESCHEDULE -> scheduleLinkPriorityCooldown(connection)
+                CooldownAction.RESCHEDULE -> scheduleLinkPriorityCooldown(connection, declinedAttempts)
                 CooldownAction.SKIP -> Unit
             }
         }
@@ -2039,6 +2057,19 @@ internal class FitbitAirClient(context: Context) {
         if (warmLinkWanted && warmLink == null) {
             // rebuildWarmLink waits out a release itself ([AirLinkReset.warmLinkStep]).
             guardedPost(1_000L) { if (warmLink == null) rebuildWarmLink("after_fallback") }
+        } else {
+            val deferred = deferredWarmRebuild
+            if (deferred != null) {
+                deferredWarmRebuild = null
+                val (source, reason) = deferred
+                if (shouldRunWarmRebuild(warmLinkWanted && !closed, currentLink = warmLink, sourceLink = source, sourceReady = source.ready)) {
+                    guardedPost(1_000L) {
+                        if (shouldRunWarmRebuild(warmLinkWanted && !closed, currentLink = warmLink, sourceLink = source, sourceReady = source.ready)) {
+                            rebuildWarmLink(reason)
+                        }
+                    }
+                }
+            }
         }
         if (record) AirTransportDiagnostics.record(cleanupOperation ?: "Scan", trace.snapshot())
         cleanupOperation = null
@@ -2089,6 +2120,7 @@ internal class FitbitAirClient(context: Context) {
         private const val WARM_WATCHDOG_MS = 60_000L
         private const val WARM_REBUILD_MIN_MS = 300_000L
         private const val LINK_PRIORITY_COOLDOWN_MS = 3_000L
+        internal const val MAX_PRIORITY_DOWNGRADE_RETRIES = 3
         internal val WARM_REBUILD_BACKOFF_MS = longArrayOf(15_000L, 30_000L, 60_000L)
 
         internal fun warmRebuildDelayMillis(attempt: Int): Long? =
@@ -2101,6 +2133,26 @@ internal class FitbitAirClient(context: Context) {
             sourceLink: Any,
             sourceReady: Boolean,
         ): Boolean = active && currentLink === sourceLink && !sourceReady
+
+        /**
+         * Decides what a warm-link rebuild timer should do when it fires.
+         * If an unrelated command is running, defers until cleanup so the
+         * scheduled recovery is not lost.
+         */
+        internal fun warmRebuildAction(
+            active: Boolean,
+            currentLink: Any?,
+            sourceLink: Any,
+            sourceReady: Boolean,
+            operationRunning: Boolean,
+        ): RebuildAction = when {
+            !shouldRunWarmRebuild(active, currentLink, sourceLink, sourceReady) -> RebuildAction.SKIP
+            operationRunning -> RebuildAction.DEFER
+            else -> RebuildAction.RUN
+        }
+
+        internal fun shouldRetryPriorityDowngrade(declinedAttempts: Int): Boolean =
+            declinedAttempts + 1 < MAX_PRIORITY_DOWNGRADE_RETRIES
 
         /**
          * Decides what a warm-link low-power cooldown timer should do when it fires.
@@ -2143,6 +2195,7 @@ internal class FitbitAirClient(context: Context) {
     }
 
     internal enum class CooldownAction { DOWNGRADE, RESCHEDULE, SKIP }
+    internal enum class RebuildAction { RUN, DEFER, SKIP }
 
     internal sealed interface Operation {
         data object ReadHeartRate : Operation
