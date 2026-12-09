@@ -3,6 +3,22 @@
 Issues and focused pull requests are welcome. Please keep observed behavior,
 decompiled-code conclusions, and hypotheses clearly separated.
 
+## Pull request & commit style
+
+Pull requests are **squash-merged** into `main` using the PR title as the commit
+message. Title every PR using [Conventional Commits](https://www.conventionalcommits.org/):
+
+```text
+<type>(<optional-scope>): <short imperative summary>
+```
+
+Allowed types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`,
+`build`, `ci`, `chore`, `revert` (append `!` before `:` for breaking changes).
+Examples: `feat(android): add Coroutines facade`, `fix: guard revoked Bluetooth permission`,
+`build: upgrade to AGP 9.1`. Keep titles under 100 characters.
+
+## Verification
+
 On a development machine or GitHub-hosted CI, before opening a pull request, run:
 
 ```bash
