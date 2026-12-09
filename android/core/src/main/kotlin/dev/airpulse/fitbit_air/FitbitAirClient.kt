@@ -76,6 +76,7 @@ internal class FitbitAirClient(context: Context) {
     private var warmLinkRebuildRetry: Runnable? = null
     private var warmLinkRebuildSource: AirWarmLink? = null
     private var deferredWarmRebuild: Pair<AirWarmLink, String>? = null
+    private var deferredWarmRebuildPost: Runnable? = null
     private var warmLinkRebuildAttempts = 0
     private var adapterReceiver: BroadcastReceiver? = null
     private var lastWarmLinkRebuild = 0L
@@ -980,6 +981,8 @@ internal class FitbitAirClient(context: Context) {
         warmLinkRebuildRetry?.let(handler::removeCallbacks)
         warmLinkRebuildRetry = null
         warmLinkRebuildSource = null
+        deferredWarmRebuildPost?.let(handler::removeCallbacks)
+        deferredWarmRebuildPost = null
         deferredWarmRebuild = null
     }
 
@@ -2060,14 +2063,36 @@ internal class FitbitAirClient(context: Context) {
         } else {
             val deferred = deferredWarmRebuild
             if (deferred != null) {
-                deferredWarmRebuild = null
                 val (source, reason) = deferred
-                if (shouldRunWarmRebuild(warmLinkWanted && !closed, currentLink = warmLink, sourceLink = source, sourceReady = source.ready)) {
-                    guardedPost(1_000L) {
-                        if (shouldRunWarmRebuild(warmLinkWanted && !closed, currentLink = warmLink, sourceLink = source, sourceReady = source.ready)) {
-                            rebuildWarmLink(reason)
+                if (!shouldRunWarmRebuild(warmLinkWanted && !closed, currentLink = warmLink, sourceLink = source, sourceReady = source.ready)) {
+                    deferredWarmRebuild = null
+                } else {
+                    deferredWarmRebuildPost?.let(handler::removeCallbacks)
+                    val runnable = Runnable {
+                        deferredWarmRebuildPost = null
+                        AirBluetoothService.guard(::serviceDiedOffDispatch) {
+                            when (warmRebuildAction(
+                                active = warmLinkWanted && !closed,
+                                currentLink = warmLink,
+                                sourceLink = source,
+                                sourceReady = source.ready,
+                                operationRunning = pendingResult != null,
+                            )) {
+                                RebuildAction.RUN -> {
+                                    if (deferredWarmRebuild?.first === source) deferredWarmRebuild = null
+                                    rebuildWarmLink(reason)
+                                }
+                                // Another command started in the 1 s window: keep deferredWarmRebuild set
+                                // so that command's cleanup reschedules recovery when it finishes.
+                                RebuildAction.DEFER -> Unit
+                                RebuildAction.SKIP -> {
+                                    if (deferredWarmRebuild?.first === source) deferredWarmRebuild = null
+                                }
+                            }
                         }
                     }
+                    deferredWarmRebuildPost = runnable
+                    handler.postDelayed(runnable, 1_000L)
                 }
             }
         }

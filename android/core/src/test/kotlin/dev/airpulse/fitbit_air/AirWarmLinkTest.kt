@@ -171,4 +171,36 @@ class AirWarmLinkTest {
         assertTrue(FitbitAirClient.shouldRetryPriorityDowngrade(1))
         assertFalse(FitbitAirClient.shouldRetryPriorityDowngrade(2))
     }
+
+    @Test fun `deferred warm rebuild survives a second command starting during the 1 s cleanup window`() {
+        val linkA = Any()
+        var deferred: Pair<Any, String>? = null
+        var rebuilt = 0
+
+        // 1. Rebuild timer fires while command A is running -> deferred is recorded.
+        val firstAction = FitbitAirClient.warmRebuildAction(
+            active = true, currentLink = linkA, sourceLink = linkA, sourceReady = false, operationRunning = true,
+        )
+        assertEquals(FitbitAirClient.RebuildAction.DEFER, firstAction)
+        deferred = linkA to "gatt_133"
+
+        // 2. Command A finishes and schedules 1 s callback; command B starts before 1 s elapses.
+        val duringB = FitbitAirClient.warmRebuildAction(
+            active = true, currentLink = linkA, sourceLink = deferred.first, sourceReady = false, operationRunning = true,
+        )
+        assertEquals(FitbitAirClient.RebuildAction.DEFER, duringB)
+        // Deferred stays set (not cleared by command A's callback while B is busy).
+        assertNotNull(deferred)
+        assertEquals(0, rebuilt)
+
+        // 3. Command B finishes and its 1 s callback runs while idle -> rebuild finally runs and clears deferred.
+        val afterB = FitbitAirClient.warmRebuildAction(
+            active = true, currentLink = linkA, sourceLink = deferred.first, sourceReady = false, operationRunning = false,
+        )
+        assertEquals(FitbitAirClient.RebuildAction.RUN, afterB)
+        deferred = null
+        rebuilt++
+        assertNull(deferred)
+        assertEquals(1, rebuilt)
+    }
 }
