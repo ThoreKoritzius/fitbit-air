@@ -78,4 +78,53 @@ class AirWarmLinkTest {
         assertEquals(60_000L, FitbitAirClient.warmRebuildDelayMillis(2))
         assertNull(FitbitAirClient.warmRebuildDelayMillis(3))
     }
+
+    @Test fun `an old rebuild timer from link A never closes replacement link B while B is still connecting`() {
+        val linkA = Any()
+        val linkB = Any()
+        assertTrue(FitbitAirClient.shouldRunWarmRebuild(active = true, currentLink = linkA, sourceLink = linkA, sourceReady = false))
+        assertFalse(FitbitAirClient.shouldRunWarmRebuild(active = true, currentLink = linkA, sourceLink = linkA, sourceReady = true))
+        // Link B replaced A (e.g. after Bluetooth restarted) and is still discovering services: A's timer must do nothing.
+        assertFalse(FitbitAirClient.shouldRunWarmRebuild(active = true, currentLink = linkB, sourceLink = linkA, sourceReady = false))
+    }
+
+    @Test fun `warm-link cooldown reschedules during a fresh RSSI read and downgrades once idle`() {
+        val warmGatt = Any()
+        // Fresh-link RSSI read is still running when the 3 s cooldown fires: reschedule instead of dropping.
+        assertEquals(
+            FitbitAirClient.CooldownAction.RESCHEDULE,
+            FitbitAirClient.linkPriorityCooldownAction(
+                closed = false,
+                connection = warmGatt,
+                warmGatt = warmGatt,
+                boostedGatt = warmGatt,
+                operationRunning = true,
+                usingWarmLink = false,
+            ),
+        )
+        // Fresh RSSI read finished; boostedGatt still points to warmGatt, so the next cooldown downgrades it.
+        assertEquals(
+            FitbitAirClient.CooldownAction.DOWNGRADE,
+            FitbitAirClient.linkPriorityCooldownAction(
+                closed = false,
+                connection = warmGatt,
+                warmGatt = warmGatt,
+                boostedGatt = warmGatt,
+                operationRunning = false,
+                usingWarmLink = false,
+            ),
+        )
+        // A new warm-link command is actively using the boosted link: skip (its own closeTransport reschedules).
+        assertEquals(
+            FitbitAirClient.CooldownAction.SKIP,
+            FitbitAirClient.linkPriorityCooldownAction(
+                closed = false,
+                connection = warmGatt,
+                warmGatt = warmGatt,
+                boostedGatt = warmGatt,
+                operationRunning = true,
+                usingWarmLink = true,
+            ),
+        )
+    }
 }

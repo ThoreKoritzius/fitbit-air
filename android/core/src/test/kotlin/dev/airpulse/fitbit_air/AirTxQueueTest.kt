@@ -89,4 +89,16 @@ class AirTxQueueTest {
         queue.add(packet(2))
         assertTrue(queue.declined(fresh, queue.next(fresh)!!))
     }
+
+    @Test fun `switching connections directly after a declined write resets the retry budget without reset`() {
+        queue.add(packet(1))
+        repeat(AirTxQueue.MAX_DECLINED_IN_A_ROW) {
+            assertTrue(queue.declined(warm, queue.next(warm)!!))
+        }
+        assertFalse(queue.declined(warm, queue.next(warm)!!))
+
+        // Without calling reset(), next(fresh) recognizes the connection switch even though declined() cleared writingOn.
+        val onFresh = queue.next(fresh)!!
+        assertTrue(queue.declined(fresh, onFresh))
+    }
 }

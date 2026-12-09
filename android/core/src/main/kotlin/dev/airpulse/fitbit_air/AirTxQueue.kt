@@ -19,6 +19,7 @@ package dev.airpulse.fitbit_air
 internal class AirTxQueue {
     private val packets = ArrayDeque<ByteArray>()
     private var writingOn: Any? = null
+    private var lastConnection: Any? = null
     private var declinedInARow = 0
 
     @Synchronized fun add(packet: ByteArray) { packets.addLast(packet) }
@@ -27,7 +28,8 @@ internal class AirTxQueue {
     @Synchronized fun next(connection: Any): ByteArray? {
         if (writingOn === connection) return null
         val packet = packets.removeFirstOrNull() ?: return null
-        if (writingOn != null && writingOn !== connection) declinedInARow = 0
+        if (lastConnection != null && lastConnection !== connection) declinedInARow = 0
+        lastConnection = connection
         writingOn = connection
         return packet
     }
@@ -58,6 +60,7 @@ internal class AirTxQueue {
     @Synchronized fun reset() {
         packets.clear()
         writingOn = null
+        lastConnection = null
         declinedInARow = 0
     }
 
