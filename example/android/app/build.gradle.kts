@@ -26,9 +26,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = JavaVersion.VERSION_17.toString()
-    }
 
     defaultConfig {
         // Final: Play and GitHub releases share this ID; it can never change.
@@ -52,9 +49,18 @@ android {
 
     buildTypes {
         release {
+            // R8: shrink and optimise code and resources (also Flutter's default).
+            isMinifyEnabled = true
+            isShrinkResources = true
             val release = signingConfigs.getByName("release")
             signingConfig = if (release.storeFile != null) release else signingConfigs.getByName("debug")
         }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
     }
 }
 

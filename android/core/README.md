@@ -24,6 +24,16 @@ project(":fitbit_air_core").projectDir = file("path/to/fitbit-air/android/core")
 dependencies { implementation(project(":fitbit_air_core")) }
 ```
 
+The module applies the Kotlin Gradle plugin. With Android Gradle plugin 9 or
+newer, which turns on built-in Kotlin by default, add these to the app's
+`gradle.properties` (as the example app does); without them, Gradle fails
+while applying `org.jetbrains.kotlin.android`:
+
+```properties
+android.builtInKotlin=false
+android.newDsl=false
+```
+
 ## Use
 
 ```kotlin

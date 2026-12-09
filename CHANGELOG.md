@@ -1,3 +1,16 @@
+## Unreleased
+
+### Build
+
+- **Android Gradle plugin 9.1 and Gradle 9.3.1**, with the Kotlin Gradle
+  plugin 2.4.0, following Flutter's app template (`android.builtInKotlin=false`,
+  `android.newDsl=false`). Kotlin options use `kotlin { compilerOptions }`.
+- **Optimised resource shrinking**: Air Relay's release build runs R8 with
+  `android.r8.optimizedResourceShrinking`, so code and resources are shrunk
+  together, as Google Play recommends.
+- **Kotlin library on AGP 9:** `android/core/README.md` lists the two
+  `gradle.properties` flags a host app on AGP 9 needs to include the module.
+
 ## 0.5.0
 
 Air Relay only; the `fitbit_air` package is not republished. Its native
