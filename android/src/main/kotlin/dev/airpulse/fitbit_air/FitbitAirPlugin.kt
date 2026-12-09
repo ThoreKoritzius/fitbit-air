@@ -23,16 +23,17 @@ class FitbitAirPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHa
     private val eventChannels = mutableMapOf<EventChannel, AirPermissionStream>()
     private var activity: Activity? = null
     private var activityBinding: ActivityPluginBinding? = null
-    private var pendingPermission: AirReply? = null
-    private var pendingAction: (() -> Unit)? = null
-    private val permissionListener = RequestPermissionsResultListener { requestCode, _, grantResults ->
+    private val permissionQueue = AirPermissionQueue()
+    private val permissionListener = RequestPermissionsResultListener { requestCode, _, _ ->
         if (requestCode != PERMISSION_REQUEST) return@RequestPermissionsResultListener false
-        val reply = pendingPermission
-        pendingPermission = null
-        val action = pendingAction
-        pendingAction = null
-        if (grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) action?.invoke()
-        else reply?.error("BLUETOOTH_PERMISSION", "Nearby devices permission is required.")
+        val nextNeedsScan = permissionQueue.onResult { needsScan ->
+            FitbitAirClient.hasPermissions(appContext, needsScan)
+        }
+        if (nextNeedsScan != null) {
+            val host = activity
+            if (host == null) permissionQueue.cancelAll()
+            else host.requestPermissions(FitbitAirClient.requiredPermissions(nextNeedsScan), PERMISSION_REQUEST)
+        }
         true
     }
 
@@ -70,6 +71,7 @@ class FitbitAirPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHa
         val reply = result.asReply()
         when (call.method) {
             "transportDiagnostics" -> result.success(client.transportDiagnostics())
+            "setTargetDevice" -> client.setTargetDevice(call.argument<String>("deviceId"), reply)
             "cancelOperation" -> client.cancelOperation(reply)
             "stopRing" -> { client.stopRing(); result.success(null) }
             "keepLinkWarm" -> {
@@ -125,13 +127,10 @@ class FitbitAirPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHa
             reply.error("NO_ACTIVITY", "Attach the Flutter view before calling Fitbit Air.")
             return
         }
-        if (pendingPermission != null) {
-            reply.error("BUSY", "A Bluetooth permission request is already pending.")
-            return
+        val launchNeedsScan = permissionQueue.enqueue(needsScan, reply, action)
+        if (launchNeedsScan != null) {
+            host.requestPermissions(FitbitAirClient.requiredPermissions(launchNeedsScan), PERMISSION_REQUEST)
         }
-        pendingPermission = reply
-        pendingAction = action
-        host.requestPermissions(FitbitAirClient.requiredPermissions(needsScan), PERMISSION_REQUEST)
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
@@ -159,10 +158,7 @@ class FitbitAirPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHa
     }
 
     private fun cancelPermission() {
-        val reply = pendingPermission
-        pendingPermission = null
-        pendingAction = null
-        reply?.error("CANCELLED", "The Bluetooth permission request was interrupted.")
+        permissionQueue.cancelAll()
     }
 
     private fun detachActivity() {

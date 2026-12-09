@@ -200,6 +200,12 @@ void main() {
 
   test('classifies errors by what the user can do', () {
     expect(AirFailureKind.of('HANDSHAKE_TIMEOUT'), AirFailureKind.temporary);
+    expect(AirFailureKind.of('GATT_DISCOVERY'), AirFailureKind.temporary);
+    expect(AirFailureKind.of('SUBSCRIBE'), AirFailureKind.temporary);
+    expect(AirFailureKind.of('TX'), AirFailureKind.temporary);
+    expect(AirFailureKind.of('RX'), AirFailureKind.temporary);
+    expect(AirFailureKind.of('CHANNEL_DISCOVERY'), AirFailureKind.temporary);
+    expect(AirFailureKind.of('CHANNEL_SUBSCRIBE'), AirFailureKind.temporary);
     // Silence from the Air is temporary; only an unexpected answer is not.
     expect(AirFailureKind.of('AIR_NO_REPLY'), AirFailureKind.temporary);
     expect(AirFailureKind.of('HAPTIC_UNCONFIRMED'), AirFailureKind.temporary);
@@ -209,10 +215,25 @@ void main() {
     );
     expect(AirFailureKind.of('RING_FAILED'), AirFailureKind.compatibility);
     expect(AirFailureKind.of('AIR_NOT_FOUND'), AirFailureKind.setup);
+    expect(AirFailureKind.of('NO_ACTIVITY'), AirFailureKind.setup);
     expect(
       const FitbitAirException('NATIVE_UNAVAILABLE', '').kind,
       AirFailureKind.compatibility,
     );
     expect(AirFailureKind.of('SOMETHING_NEW'), AirFailureKind.unknown);
+  });
+
+  test('setTargetDevice forwards optional Bluetooth address', () async {
+    final received = <Object?>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'setTargetDevice') {
+            received.add((call.arguments as Map)['deviceId']);
+          }
+          return null;
+        });
+    await FitbitAir.setTargetDevice('AA:BB:CC:DD:EE:FF');
+    await FitbitAir.setTargetDevice(null);
+    expect(received, ['AA:BB:CC:DD:EE:FF', null]);
   });
 }

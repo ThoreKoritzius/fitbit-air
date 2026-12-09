@@ -59,6 +59,7 @@ import java.util.concurrent.atomic.AtomicReference
 internal class FitbitAirClient(context: Context) {
     private var closed = false
     private val appContext: Context = context.applicationContext
+    @Volatile internal var targetDeviceAddress: String? = null
     private var secureEvents: AirEventSink? = null
     private var secureCapture: AirSecureEventCapture? = null
     private var secureCaptureSeconds = 30
@@ -184,6 +185,17 @@ internal class FitbitAirClient(context: Context) {
 
     fun readDeviceInfo(reply: AirReply) = withBluetoothPermission(reply) { startOperation(reply, Operation.ReadDeviceInfo) }
 
+    /** Selects a specific bonded Air by Bluetooth address, or clears selection when null. */
+    fun setTargetDevice(deviceId: String?, reply: AirReply) {
+        if (closed) return reply.error("CANCELLED", "Fitbit Air client is closed.")
+        if (isBusy) return reply.error("BUSY", "Cannot change target device while an operation is pending.")
+        if (deviceId != null && !BluetoothAdapter.checkBluetoothAddress(deviceId)) {
+            return reply.error("INVALID_DEVICE", "Provide a valid Bluetooth address or null.")
+        }
+        targetDeviceAddress = deviceId
+        reply.success(null)
+    }
+
     /** Whether a Fitbit Air is bonded to this phone (paired in Google Health). */
     fun isAirPaired(reply: AirReply) = withBluetoothPermission(reply) { reply.success(findBondedAir() != null) }
 
@@ -245,7 +257,14 @@ internal class FitbitAirClient(context: Context) {
      * Pulses inside one secure session every [gapMillis] until [stopRing],
      * [cancelOperation], [maxMillis] or [pulses].
      */
-    fun ring(intensity: Int?, gapMillis: Long = 700, maxMillis: Long = 45_000, pulses: Int? = null, reply: AirReply) {
+    fun ring(
+        intensity: Int?,
+        gapMillis: Long = 700,
+        maxMillis: Long = 45_000,
+        pulses: Int? = null,
+        reply: AirReply,
+        token: Any? = null,
+    ) {
         when {
             pulses != null && pulses !in 1..100 ->
                 reply.error("INVALID_PULSES", "A ring is 1-100 pulses, or unbounded.")
@@ -256,20 +275,24 @@ internal class FitbitAirClient(context: Context) {
             maxMillis !in 1_000L..300_000L ->
                 reply.error("INVALID_DURATION", "A ring must last 1-300 seconds.")
             else -> withBluetoothPermission(reply) {
-                ringStopRequested = false
-                startOperation(reply, Operation.Ring(intensity, gapMillis, maxMillis, pulses))
+                startOperation(reply, Operation.Ring(intensity, gapMillis, maxMillis, pulses, token))
             }
         }
     }
 
     /**
      * Stops the running ring; never refused, since the wearer is being
-     * buzzed. A stray stop must not end a later, unrelated ring.
+     * buzzed. When [token] is non-null, stops only the ring carrying that
+     * token so cancelling one caller cannot interrupt an unrelated active ring.
      */
-    fun stopRing() {
-        if (activeOperation is Operation.Ring) ringStopRequested = true
-        // A ring still waiting for a link release never starts ([stopWaitingRing]).
-        else stopWaitingRing(deferredStart)
+    fun stopRing(token: Any? = null) {
+        val current = activeOperation as? Operation.Ring
+        if (current != null && (token == null || current.token === token)) {
+            ringStopRequested = true
+        } else {
+            // A ring still waiting for a link release never starts ([stopWaitingRing]).
+            stopWaitingRing(deferredStart, token)
+        }
     }
 
     // Streams. Each listen replaces the previous listener of that stream.
@@ -562,17 +585,21 @@ internal class FitbitAirClient(context: Context) {
      * The bonded Air, or null. Never throws: timers (a waiting command, warm-link
      * rebuilds) call it after the Nearby devices permission may have been revoked.
      */
-    private fun findBondedAir(): BluetoothDevice? = try {
+    private fun findBondedAir(addressOverride: String? = null): BluetoothDevice? = try {
         val manager = appContext.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
-        manager.adapter?.bondedDevices?.firstOrNull {
-            it.name?.contains("Fitbit Air", ignoreCase = true) == true
-        }
+        val bonded = manager.adapter?.bondedDevices ?: return null
+        selectBondedAir(bonded, addressOverride ?: targetDeviceAddress, { it.address }, { it.name })
     } catch (_: SecurityException) {
         null
     }
 
     @SuppressLint("MissingPermission")
-    private fun startOperation(result: AirReply, operation: Operation, deviceId: String? = null) {
+    private fun startOperation(
+        result: AirReply,
+        operation: Operation,
+        deviceId: String? = null,
+        requireBonded: Boolean = deviceId == null,
+    ) {
         if (closed) {
             result.error("CANCELLED", "Fitbit Air client is closed.")
             return
@@ -583,20 +610,30 @@ internal class FitbitAirClient(context: Context) {
         }
         // The Air's link is being let go of; starting now would grab the stale link again.
         // Waiting is tracked, so cancelling or closing fails it and it never starts.
-        val address = deviceId ?: findBondedAir()?.address
+        // Capture the resolved address and bond requirement so a later target change or
+        // unpair during cooldown cannot redirect or bypass the bond check.
+        val address = if (requireBonded) findBondedAir(deviceId)?.address else deviceId
         val wait = AirLinkRelease.remaining(address, SystemClock.elapsedRealtime())
         if (wait > 0) {
+            val capturedAddress = address
             // The permission is checked again when it resumes: revoked meanwhile, the
             // command gets BLUETOOTH_PERMISSION once instead of a crash.
             deferredStart.defer(operation, wait, result) {
-                withBluetoothPermission(result) { startOperation(result, operation, deviceId) }
+                withBluetoothPermission(result) {
+                    startOperation(result, operation, capturedAddress, requireBonded = requireBonded)
+                }
             }
             return
         }
-        val device = if (deviceId == null) findBondedAir() else {
-            val manager = appContext.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
-            manager.adapter?.getRemoteDevice(deviceId)
-        }
+        val device = resolveOperationDevice(
+            requireBonded = requireBonded,
+            deviceId = deviceId,
+            findBonded = { findBondedAir(it) },
+            remoteDevice = { id ->
+                val manager = appContext.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
+                manager.adapter?.getRemoteDevice(id)
+            },
+        )
         if (device == null) {
             result.error("AIR_NOT_FOUND", "No bonded Fitbit Air found. Pair it in Google Health first.")
             return
@@ -605,6 +642,7 @@ internal class FitbitAirClient(context: Context) {
             result.error("BUSY", "Another Fitbit Air client owns the Bluetooth transport.")
             return
         }
+        if (operation is Operation.Ring) ringStopRequested = false
         pendingResult = result
         heartRateSubscribed = false
         activeOperation = operation
@@ -1965,12 +2003,38 @@ internal class FitbitAirClient(context: Context) {
          * [stopRing] for a ring still waiting for a link release: it never
          * starts, and reports zero pulses like a ring stopped before its first.
          */
-        internal fun stopWaitingRing(deferred: AirDeferredStart<Operation>): Boolean =
-            deferred.complete(STOPPED_BEFORE_START) { it is Operation.Ring }
+        internal fun stopWaitingRing(deferred: AirDeferredStart<Operation>, token: Any? = null): Boolean =
+            deferred.complete(STOPPED_BEFORE_START) { it is Operation.Ring && (token == null || it.token === token) }
 
         /** Unsubscribing a stream drops its own waiting start, never another operation's. */
         internal fun cancelWaitingStream(deferred: AirDeferredStart<Operation>, stream: Operation): Boolean =
             deferred.cancel("CANCELLED", "The stream was cancelled.") { it == stream }
+
+        /**
+         * Resolves the target device for an operation. Bonded Air operations
+         * (including deferred ones resuming with a pinned address) always look
+         * up in the current bonded set so an unpaired device returns null
+         * (`AIR_NOT_FOUND`) instead of using `getRemoteDevice`.
+         */
+        internal fun <T> resolveOperationDevice(
+            requireBonded: Boolean,
+            deviceId: String?,
+            findBonded: (String?) -> T?,
+            remoteDevice: (String) -> T?,
+        ): T? = if (requireBonded) findBonded(deviceId) else deviceId?.let(remoteDevice)
+
+        /** Selects the target bonded Air by address when configured, else by default name. */
+        internal fun <T> selectBondedAir(
+            devices: Collection<T>,
+            targetAddress: String?,
+            addressOf: (T) -> String?,
+            nameOf: (T) -> String?,
+        ): T? {
+            if (targetAddress != null) {
+                return devices.firstOrNull { addressOf(it)?.equals(targetAddress, ignoreCase = true) == true }
+            }
+            return devices.firstOrNull { nameOf(it)?.contains("Fitbit Air", ignoreCase = true) == true }
+        }
 
         /**
          * The runtime permissions a host must hold before calling: Bluetooth
@@ -2043,6 +2107,8 @@ internal class FitbitAirClient(context: Context) {
             val maxMillis: Long,
             /** Stop after this many pulses; null keeps going until stopped. */
             val pulses: Int?,
+            /** Optional per-request token so coroutine cancellation only stops its own ring. */
+            val token: Any? = null,
         ) : Operation
     }
 }

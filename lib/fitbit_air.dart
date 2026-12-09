@@ -168,6 +168,24 @@ class FitbitAir {
     }
   }
 
+  /// Selects a specific bonded Air by Bluetooth address, or clears the
+  /// selection when [deviceId] is null (falling back to matching by name).
+  ///
+  /// Useful when the Air has been renamed in Android Bluetooth settings or
+  /// when multiple Air units are bonded to the phone.
+  static Future<void> setTargetDevice(String? deviceId) async {
+    try {
+      await _channel.invokeMethod<void>('setTargetDevice', {
+        'deviceId': deviceId,
+      });
+    } on PlatformException catch (error) {
+      throw FitbitAirException(
+        error.code,
+        error.message ?? 'Could not select the target device.',
+      );
+    }
+  }
+
   /// Returns whether a Fitbit Air is present in Android's bonded-device list.
   /// Android may prompt for the Nearby devices permission on first use.
   static Future<bool> isAirPaired() async {
@@ -664,8 +682,14 @@ enum AirFailureKind {
     'AIR_NO_REPLY' ||
     'HAPTIC_UNCONFIRMED' ||
     'GATT_CONNECT' ||
+    'GATT_DISCOVERY' ||
     'GATT_DISCONNECTED' ||
+    'SUBSCRIBE' ||
+    'TX' ||
+    'RX' ||
     'CHANNEL_CONNECT' ||
+    'CHANNEL_DISCOVERY' ||
+    'CHANNEL_SUBSCRIBE' ||
     'CHANNEL_DISCONNECTED' ||
     'CHANNEL_TIMEOUT' ||
     'HEART_RATE_TIMEOUT' ||
@@ -675,6 +699,7 @@ enum AirFailureKind {
     'AIR_NOT_FOUND' ||
     'BLUETOOTH_OFF' ||
     'BLUETOOTH_PERMISSION' ||
+    'NO_ACTIVITY' ||
     'HEART_RATE_UNAVAILABLE' => setup,
     'NATIVE_UNAVAILABLE' ||
     'GOLDENGATE' ||
