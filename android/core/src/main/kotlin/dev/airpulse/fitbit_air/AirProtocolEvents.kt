@@ -124,7 +124,7 @@ internal class AirSecureEventCapture(
     private val endpoint: CoapEndpoint,
     private val durationSeconds: Int = 30,
     private val emit: (Map<String, Any>) -> Unit,
-) {
+) : java.io.Closeable {
     init { require(durationSeconds in 30..90) }
     private val closed = AtomicBoolean(false)
     private val posts = AtomicInteger(0)
@@ -159,7 +159,7 @@ internal class AirSecureEventCapture(
         return Completable.concat(handlers.map { (path, resourceHandler) ->
             endpoint.addResourceHandler(path, resourceHandler,
                 CoapEndpointHandlerConfiguration(CoapGroupRequestFilterMode.GROUP_1))
-                .doOnComplete { registered.add(path) }
+                .doOnComplete { synchronized(registered) { registered.add(path) } }
         })
             .andThen(Single.defer {
                 readyAtNanos = System.nanoTime()
@@ -171,9 +171,11 @@ internal class AirSecureEventCapture(
             })
     }
 
-    fun close() {
+    override fun close() {
         if (!closed.compareAndSet(false, true)) return
-        registered.forEach { endpoint.removeResourceHandler(it).subscribe({}, {}) }
-        registered.clear()
+        val toRemove = synchronized(registered) {
+            registered.toList().also { registered.clear() }
+        }
+        toRemove.forEach { endpoint.removeResourceHandler(it).subscribe({}, {}) }
     }
 }

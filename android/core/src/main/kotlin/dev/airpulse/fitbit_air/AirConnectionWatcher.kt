@@ -78,9 +78,20 @@ internal class AirConnectionWatcher(
     }
 
     companion object {
-        fun isConnected(context: Context, device: BluetoothDevice): Boolean {
+        internal fun isConnected(
+            isServiceDeath: (Throwable) -> Boolean = { AirBluetoothService.died(it) },
+            query: () -> Int,
+        ): Boolean = try {
+            query() == BluetoothProfile.STATE_CONNECTED
+        } catch (_: SecurityException) {
+            false
+        } catch (error: RuntimeException) {
+            if (isServiceDeath(error)) false else throw error
+        }
+
+        fun isConnected(context: Context, device: BluetoothDevice): Boolean = isConnected {
             val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
-            return manager.getConnectionState(device, BluetoothProfile.GATT) == BluetoothProfile.STATE_CONNECTED
+            manager.getConnectionState(device, BluetoothProfile.GATT)
         }
     }
 }

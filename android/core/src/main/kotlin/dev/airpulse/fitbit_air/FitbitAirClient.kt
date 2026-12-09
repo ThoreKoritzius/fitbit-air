@@ -42,6 +42,9 @@ import io.reactivex.disposables.CompositeDisposable
 import java.util.ArrayDeque
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * The Fitbit Air, without Flutter: haptics, device reads, the warm link and
@@ -109,6 +112,7 @@ internal class FitbitAirClient(context: Context) {
     private val disposables = CompositeDisposable()
     private val txQueue = AirTxQueue()
     private var sessionStarted = false
+    private var nativeInitializing = false
     private var timeout: Runnable? = null
     private var activeOperation: Operation? = null
     private var cleanupOperation: String? = null
@@ -1143,7 +1147,29 @@ internal class FitbitAirClient(context: Context) {
     }
 
     private fun startGoldengate(activeGatt: BluetoothGatt, device: BluetoothDevice) {
-        if (activeGatt !== gatt || txSink != null) return
+        if (activeGatt !== gatt || txSink != null || nativeInitializing) return
+        if (!BundledNativeLoader.isInitialized) {
+            nativeInitializing = true
+            BundledNativeLoader.initializeAsync(
+                onReady = {
+                    gattCallbacks.dispatch(activeGatt) {
+                        nativeInitializing = false
+                        if (activeGatt === gatt && txSink == null) startGoldengate(activeGatt, device)
+                    }
+                },
+                onError = { error ->
+                    gattCallbacks.dispatch(activeGatt) {
+                        nativeInitializing = false
+                        if (error is UnsatisfiedLinkError) {
+                            finishError("NATIVE_UNAVAILABLE", error.message ?: error.toString())
+                        } else {
+                            finishError("GOLDENGATE", error.message ?: error.toString())
+                        }
+                    }
+                },
+            )
+            return
+        }
         try {
             val service = activeGatt.getService(TRACKER_SERVICE)
             val tx = service?.getCharacteristic(TRACKER_TX)
@@ -1153,7 +1179,6 @@ internal class FitbitAirClient(context: Context) {
                 return
             }
             txCharacteristic = tx
-            BundledNativeLoader.initialize()
             val sink = TxSink()
             txSink = sink
             val source = RxSource()
@@ -1265,15 +1290,16 @@ internal class FitbitAirClient(context: Context) {
         startGoldengate(activeGatt, device)
     }
 
-    /** Releases the native session but keeps the GATT connection. */
+    /** Releases the native session off the main thread while keeping the GATT connection. */
     private fun disposeSession() {
         disposables.clear()
-        secureCapture?.close(); secureCapture = null
-        endpoint?.close(); endpoint = null
-        stack?.close(); stack = null
-        rxSource?.close(); rxSource = null
-        txSink?.close(); txSink = null
+        val closingCapture = secureCapture; secureCapture = null
+        val closingEndpoint = endpoint; endpoint = null
+        val closingStack = stack; stack = null
+        val closingRx = rxSource; rxSource = null
+        val closingTx = txSink; txSink = null
         txQueue.clear()
+        BundledNativeLoader.closeAsync(closingCapture, closingEndpoint, closingStack, closingRx, closingTx)
     }
 
     @SuppressLint("MissingPermission")
@@ -1393,12 +1419,12 @@ internal class FitbitAirClient(context: Context) {
     }
 
     private fun runSetHapticIntensity(coap: CoapEndpoint, requested: Int) {
-        var sent = false
+        val sent = AtomicBoolean(false)
         disposables.add(readIntensity(coap).flatMap { previous ->
             if (previous == requested) {
                 Single.just(previous to false)
             } else {
-                Single.defer { sent = true; writeIntensity(coap, requested) }
+                Single.defer { sent.set(true); writeIntensity(coap, requested) }
                     .flatMap { readIntensity(coap) }
                     .map { verified ->
                         if (verified != requested) throw AirCommandFailure.Answered("Haptic intensity verification failed.")
@@ -1415,17 +1441,17 @@ internal class FitbitAirClient(context: Context) {
                 ),
             )
         }, { error ->
-            finishSessionError(coap, AirCommandFailure.code(error, sent, answeredCode = "HAPTIC_WRITE_FAILED"),
+            finishSessionError(coap, AirCommandFailure.code(error, sent.get(), answeredCode = "HAPTIC_WRITE_FAILED"),
                 error.message ?: "Could not set haptic intensity.")
         }))
     }
 
     /** One physical pulse: toggle to the other intensity and intentionally leave it there. */
     private fun runSinglePulse(coap: CoapEndpoint) {
-        var sent = false
+        val sent = AtomicBoolean(false)
         disposables.add(readIntensity(coap).flatMap { previous ->
             val current = if (previous == 2) 3 else 2
-            Single.defer { sent = true; writeIntensity(coap, current) }
+            Single.defer { sent.set(true); writeIntensity(coap, current) }
                 .flatMap { readIntensity(coap) }
                 .map { verified ->
                     if (verified != current) throw AirCommandFailure.Answered("Single-pulse verification failed.")
@@ -1441,7 +1467,7 @@ internal class FitbitAirClient(context: Context) {
                 ),
             )
         }, { error ->
-            finishSessionError(coap, AirCommandFailure.code(error, sent, answeredCode = "HAPTIC_PULSE_FAILED"),
+            finishSessionError(coap, AirCommandFailure.code(error, sent.get(), answeredCode = "HAPTIC_PULSE_FAILED"),
                 error.message ?: "Could not send a haptic pulse.")
         }))
     }
@@ -1453,22 +1479,22 @@ internal class FitbitAirClient(context: Context) {
      * is a single change: the Air cannot pulse at one strength and keep another.
      */
     private fun runTap(coap: CoapEndpoint, requested: Int?) {
-        var sent = false
+        val sent = AtomicBoolean(false)
         disposables.add(readIntensity(coap).flatMap { original ->
             val target = requested ?: original
             val body = if (target == original) AirHapticSettings.tap(original) else AirHapticSettings.write(target)
-            var writeError: Throwable? = null
-            var readError: Throwable? = null
-            Single.defer { sent = true; postSettings(coap, body) }
+            val writeError = AtomicReference<Throwable?>(null)
+            val readError = AtomicReference<Throwable?>(null)
+            Single.defer { sent.set(true); postSettings(coap, body) }
                 .map { AirTapCheck.Write.ACCEPTED }
                 .onErrorReturn { error ->
-                    writeError = error
+                    writeError.set(error)
                     if (AirCommandFailure.answered(error)) AirTapCheck.Write.REJECTED else AirTapCheck.Write.NO_REPLY
                 }
                 .flatMap { write ->
                     // Read once more if the first read goes unanswered; -1: the strength stays unknown.
                     readIntensity(coap).onErrorResumeNext { readIntensity(coap) }
-                        .onErrorReturn { error -> readError = error; -1 }
+                        .onErrorReturn { error -> readError.set(error); -1 }
                         .map { write to it.takeIf { value -> value >= 0 } }
                 }
                 .flatMap { (write, readBack) ->
@@ -1479,7 +1505,7 @@ internal class FitbitAirClient(context: Context) {
                                 AirTapCheck.Reason.REJECTED -> AirCommandFailure.Answered("Air rejected the tap.")
                                 AirTapCheck.Reason.NOT_VERIFIED -> AirCommandFailure.Answered("Tap was not verified.")
                                 // Not an answer from the Air: reported as HAPTIC_UNCONFIRMED, never resent.
-                                AirTapCheck.Reason.UNCONFIRMED -> writeError ?: readError
+                                AirTapCheck.Reason.UNCONFIRMED -> writeError.get() ?: readError.get()
                                     ?: IllegalStateException("Tap was not confirmed.")
                             }
                             val restore: Single<Boolean> = if (outcome.restore) writeIntensity(coap, original).retry(2)
@@ -1497,7 +1523,7 @@ internal class FitbitAirClient(context: Context) {
             ))
         }, { error ->
             // Only an unexpected answer from the Air is HAPTIC_TAP_FAILED; silence is temporary.
-            finishSessionError(coap, AirCommandFailure.code(error, sent, answeredCode = "HAPTIC_TAP_FAILED"),
+            finishSessionError(coap, AirCommandFailure.code(error, sent.get(), answeredCode = "HAPTIC_TAP_FAILED"),
                 error.message ?: "Could not send a haptic tap; check vibration strength in Google Health.")
         }))
     }
@@ -1527,11 +1553,11 @@ internal class FitbitAirClient(context: Context) {
      */
     private fun runRing(coap: CoapEndpoint, operation: Operation.Ring) {
         val until = SystemClock.elapsedRealtime() + operation.maxMillis
-        var sent = 0
-        var pulses = 0
-        var dropsInARow = 0
+        val sent = AtomicInteger(0)
+        val pulses = AtomicInteger(0)
+        val dropsInARow = AtomicInteger(0)
         fun ringing() = !ringStopRequested && SystemClock.elapsedRealtime() < until &&
-            (operation.pulses == null || sent < operation.pulses)
+            (operation.pulses == null || sent.get() < operation.pulses)
         disposables.add(readIntensity(coap).flatMap { original ->
             val target = operation.intensity ?: original
             val body = AirHapticSettings.tap(target)
@@ -1539,25 +1565,25 @@ internal class FitbitAirClient(context: Context) {
                 // Checked here, not only after the gap: a stop that lands while
                 // a pulse is being prepared must not still buzz the wrist after
                 // the call is over.
-                if (!ringing()) return@defer Single.just(pulses)
-                sent++
+                if (!ringing()) return@defer Single.just(pulses.get())
+                sent.incrementAndGet()
                 val sentAt = SystemClock.elapsedRealtime()
                 postSettings(coap, body).map {
-                    pulses++
-                    dropsInARow = 0
-                    Log.d("FitbitAir", "ring pulse $pulses rtt=${SystemClock.elapsedRealtime() - sentAt}ms")
-                    pulses
+                    val count = pulses.incrementAndGet()
+                    dropsInARow.set(0)
+                    Log.d("FitbitAir", "ring pulse $count rtt=${SystemClock.elapsedRealtime() - sentAt}ms")
+                    count
                 }.onErrorResumeNext { error: Throwable ->
                     Log.w("FitbitAir", "ring pulse dropped after ${SystemClock.elapsedRealtime() - sentAt}ms: ${error.message}")
                     // One dropped pulse is skipped. Several in a row mean the session is
                     // gone; ringing on would hold the channel from Google Health for nothing.
-                    if (++dropsInARow >= MAX_RING_DROPS_IN_A_ROW) Single.error(error) else Single.just(pulses)
+                    if (dropsInARow.incrementAndGet() >= MAX_RING_DROPS_IN_A_ROW) Single.error(error) else Single.just(pulses.get())
                 }
             }
                 .flatMap { count ->
                     if (!ringing()) Single.just(count)
                     else Single.timer(operation.gapMillis, TimeUnit.MILLISECONDS)
-                        .flatMap { if (ringing()) pulse() else Single.just(pulses) }
+                        .flatMap { if (ringing()) pulse() else Single.just(pulses.get()) }
                 }
             // The last pulse left `target` behind; put the wearer's own strength
             // back so the next notification feels as they set it.
@@ -1574,7 +1600,7 @@ internal class FitbitAirClient(context: Context) {
         }, { error ->
             // Silence from the Air is temporary (AIR_NO_REPLY before any pulse, else
             // HAPTIC_UNCONFIRMED); only an unexpected answer is RING_FAILED.
-            finishSessionError(coap, AirCommandFailure.code(error, sent > 0, answeredCode = "RING_FAILED"),
+            finishSessionError(coap, AirCommandFailure.code(error, sent.get() > 0, answeredCode = "RING_FAILED"),
                 error.message ?: "Could not ring the Air.")
         }))
     }
@@ -1590,10 +1616,10 @@ internal class FitbitAirClient(context: Context) {
     }
 
     private fun runBoundedHaptic(coap: CoapEndpoint) {
-        var sent = false
+        val sent = AtomicBoolean(false)
         disposables.add(readIntensity(coap).flatMap { original ->
                 val alternate = if (original == 2) 3 else 2
-                Single.defer { sent = true; writeIntensity(coap, alternate) }
+                Single.defer { sent.set(true); writeIntensity(coap, alternate) }
                     .flatMap { Single.timer(800, TimeUnit.MILLISECONDS).map { original } }
                     .flatMap { prior -> writeIntensity(coap, prior).retry(2).map { prior } }
                     .flatMap { prior -> readIntensity(coap).map { verified ->
@@ -1619,7 +1645,7 @@ internal class FitbitAirClient(context: Context) {
         }.subscribe({ original ->
             finishSessionSuccess(coap, mapOf("originalIntensity" to original, "restored" to true, "verified" to true))
         }, { error ->
-            finishSessionError(coap, AirCommandFailure.code(error, sent, answeredCode = "HAPTIC_FAILED"),
+            finishSessionError(coap, AirCommandFailure.code(error, sent.get(), answeredCode = "HAPTIC_FAILED"),
                 error.message ?: "Haptic command failed; check Google Health settings.")
         }))
     }
@@ -1871,12 +1897,18 @@ internal class FitbitAirClient(context: Context) {
         channelActivity = null
         channelHoldOutcome?.let { trace.note("channelHold", it) }
         channelHoldOutcome = null
+        nativeInitializing = false
         trace.step("subscriptions") { disposables.clear() }
-        trace.step("secureCapture", secureCapture != null) { secureCapture?.close() }; secureCapture = null
-        trace.step("endpoint", closingEndpoint != null) { closingEndpoint?.close() }
-        trace.step("stack", stack != null) { stack?.close() }; stack = null
-        trace.step("rxSource", rxSource != null) { rxSource?.close() }; rxSource = null
-        trace.step("txSink", txSink != null) { txSink?.close() }; txSink = null
+        val closingCapture = secureCapture; secureCapture = null
+        val closingStack = stack; stack = null
+        val closingRx = rxSource; rxSource = null
+        val closingTx = txSink; txSink = null
+        trace.note("secureCapture", if (closingCapture != null) "scheduled" else "not_present")
+        trace.note("endpoint", if (closingEndpoint != null) "scheduled" else "not_present")
+        trace.note("stack", if (closingStack != null) "scheduled" else "not_present")
+        trace.note("rxSource", if (closingRx != null) "scheduled" else "not_present")
+        trace.note("txSink", if (closingTx != null) "scheduled" else "not_present")
+        BundledNativeLoader.closeAsync(closingCapture, closingEndpoint, closingStack, closingRx, closingTx)
         txCharacteristic = null
         txQueue.reset()
         trace.step("linkPriority", closingGatt != null && linkBoosted) {
