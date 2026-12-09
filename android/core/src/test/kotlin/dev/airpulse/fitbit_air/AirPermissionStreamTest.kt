@@ -28,4 +28,43 @@ class AirPermissionStreamTest {
         assertEquals(1, starts)
         assertEquals(1, stops)
     }
+
+    @Test fun `concurrent permission requests share one prompt and queue scan upgrades`() {
+        val queue = AirPermissionQueue()
+        val ran = mutableListOf<String>()
+        val errors = mutableListOf<String>()
+        fun reply(tag: String) = object : AirReply {
+            override fun success(value: Any?) {}
+            override fun error(code: String, message: String) { errors += "$tag:$code" }
+        }
+
+        // Two connect-only callers share one prompt.
+        assertEquals(false, queue.enqueue(needsScan = false, reply("a")) { ran += "a" })
+        assertEquals(null, queue.enqueue(needsScan = false, reply("b")) { ran += "b" })
+        // A scan caller waits for the connect prompt to finish before launching its own.
+        assertEquals(null, queue.enqueue(needsScan = true, reply("scan")) { ran += "scan" })
+
+        assertEquals(true, queue.onResult(granted = true))
+        assertEquals(listOf("a", "b"), ran)
+        assertEquals(emptyList<String>(), errors)
+
+        assertEquals(null, queue.onResult(granted = false))
+        assertEquals(listOf("scan:BLUETOOTH_PERMISSION"), errors)
+    }
+
+    @Test fun `cancelAll fails both in-flight and queued permission requests`() {
+        val queue = AirPermissionQueue()
+        val errors = mutableListOf<String>()
+        fun reply(tag: String) = object : AirReply {
+            override fun success(value: Any?) {}
+            override fun error(code: String, message: String) { errors += "$tag:$code" }
+        }
+
+        assertEquals(false, queue.enqueue(needsScan = false, reply("a")) { error("should not run") })
+        assertEquals(null, queue.enqueue(needsScan = true, reply("b")) { error("should not run") })
+        queue.cancelAll()
+
+        assertEquals(listOf("a:CANCELLED", "b:CANCELLED"), errors)
+        assertEquals(false, queue.isPending)
+    }
 }

@@ -57,7 +57,20 @@ connection.cancel()
 air.close()
 ```
 
-- Call on the main thread; callbacks run there, once per call.
+### Coroutines (`suspend` / `Flow`)
+
+For Kotlin Coroutines callers, every command and stream has an `await*` / `*Flow`
+extension in `FitbitAirCoroutines.kt` (safe to call from any dispatcher):
+
+```kotlin
+val air = FitbitAir(context, deviceAddress = null) // or a specific bonded MAC address
+air.awaitKeepLinkWarm(true)
+val tap = air.awaitTap()
+air.connectionFlow().collect { event -> /* event.connected */ }
+```
+
+- Safe to call from any thread; callbacks and stream events run on the main
+  thread, once per call.
 - One operation at a time; others fail with `BUSY`. Errors are
   `FitbitAirException` with a stable `code` and a `kind` (temporary, setup,
   compatibility, unknown), identical to the Dart package.

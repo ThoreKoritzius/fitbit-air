@@ -44,3 +44,71 @@ internal class AirPermissionStream(private val stop: () -> Unit) {
         if (shouldStop) stop()
     }
 }
+
+/**
+ * Queues concurrent runtime permission requests so callers starting together
+ * (e.g. `isAirPaired()` + `watchConnection()` on app launch) share the
+ * in-flight Android permission prompt instead of failing with `BUSY`.
+ */
+internal class AirPermissionQueue {
+    private data class Entry(val needsScan: Boolean, val reply: AirReply, val action: () -> Unit)
+
+    private var activeNeedsScan: Boolean? = null
+    private val inFlight = mutableListOf<Entry>()
+    private val waiting = mutableListOf<Entry>()
+
+    val isPending: Boolean get() = activeNeedsScan != null
+
+    /**
+     * Enqueues a permission-gated action. Returns the `needsScan` flag to pass
+     * to `Activity.requestPermissions` if a new OS prompt should be launched
+     * now, or `null` if the entry joined an existing prompt / wait queue.
+     */
+    fun enqueue(needsScan: Boolean, reply: AirReply, action: () -> Unit): Boolean? {
+        val entry = Entry(needsScan, reply, action)
+        val current = activeNeedsScan
+        if (current == null) {
+            activeNeedsScan = needsScan
+            inFlight += entry
+            return needsScan
+        }
+        if (!needsScan || current) {
+            inFlight += entry
+        } else {
+            // Current prompt is connect-only; ask for scan once it finishes.
+            waiting += entry
+        }
+        return null
+    }
+
+    /**
+     * Completes the active OS prompt. Runs or fails all entries in that batch,
+     * then returns the `needsScan` flag for the next queued batch (if any).
+     */
+    fun onResult(granted: Boolean): Boolean? {
+        val batch = inFlight.toList()
+        inFlight.clear()
+        activeNeedsScan = null
+        if (granted) {
+            batch.forEach { it.action() }
+        } else {
+            batch.forEach { it.reply.error("BLUETOOTH_PERMISSION", "Nearby devices permission is required.") }
+        }
+        if (waiting.isEmpty()) return null
+        val next = waiting.toList()
+        waiting.clear()
+        val needsScan = next.any { it.needsScan }
+        activeNeedsScan = needsScan
+        inFlight += next
+        return needsScan
+    }
+
+    /** Cancels all in-flight and waiting requests (e.g. on Activity detach). */
+    fun cancelAll() {
+        val all = inFlight + waiting
+        inFlight.clear()
+        waiting.clear()
+        activeNeedsScan = null
+        all.forEach { it.reply.error("CANCELLED", "The Bluetooth permission request was interrupted.") }
+    }
+}

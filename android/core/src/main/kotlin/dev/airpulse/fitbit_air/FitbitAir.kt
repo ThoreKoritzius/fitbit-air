@@ -26,8 +26,13 @@ fun interface AirSubscription {
  *
  * Call [close] when done; it stops streams and the warm link.
  */
-class FitbitAir(context: Context) {
-    internal val client = FitbitAirClient(context)
+class FitbitAir @JvmOverloads constructor(
+    context: Context,
+    deviceAddress: String? = null,
+) {
+    internal val client = FitbitAirClient(context).also {
+        if (deviceAddress != null) it.targetDeviceAddress = deviceAddress
+    }
     private val main = Handler(Looper.getMainLooper())
     private val streams = AirStreamHub(
         isMainThread = { Looper.myLooper() == Looper.getMainLooper() },
@@ -37,6 +42,11 @@ class FitbitAir(context: Context) {
     private inline fun onMain(crossinline action: () -> Unit) = streams.onMain { action() }
 
     // Commands
+
+    /** Selects a specific bonded Air by Bluetooth address, or clears selection when null. */
+    fun setTargetDevice(deviceAddress: String?, callback: (Result<Unit>) -> Unit = {}) = onMain {
+        client.setTargetDevice(deviceAddress, reply(callback) { })
+    }
 
     /** Whether a Fitbit Air is bonded to this phone (paired in Google Health). */
     fun isAirPaired(callback: (Result<Boolean>) -> Unit) = onMain {

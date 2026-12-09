@@ -59,6 +59,7 @@ import java.util.concurrent.atomic.AtomicReference
 internal class FitbitAirClient(context: Context) {
     private var closed = false
     private val appContext: Context = context.applicationContext
+    @Volatile internal var targetDeviceAddress: String? = null
     private var secureEvents: AirEventSink? = null
     private var secureCapture: AirSecureEventCapture? = null
     private var secureCaptureSeconds = 30
@@ -183,6 +184,16 @@ internal class FitbitAirClient(context: Context) {
     }
 
     fun readDeviceInfo(reply: AirReply) = withBluetoothPermission(reply) { startOperation(reply, Operation.ReadDeviceInfo) }
+
+    /** Selects a specific bonded Air by Bluetooth address, or clears selection when null. */
+    fun setTargetDevice(deviceId: String?, reply: AirReply) {
+        if (closed) return reply.error("CANCELLED", "Fitbit Air client is closed.")
+        if (deviceId != null && !BluetoothAdapter.checkBluetoothAddress(deviceId)) {
+            return reply.error("INVALID_DEVICE", "Provide a valid Bluetooth address or null.")
+        }
+        targetDeviceAddress = deviceId
+        reply.success(null)
+    }
 
     /** Whether a Fitbit Air is bonded to this phone (paired in Google Health). */
     fun isAirPaired(reply: AirReply) = withBluetoothPermission(reply) { reply.success(findBondedAir() != null) }
@@ -564,9 +575,8 @@ internal class FitbitAirClient(context: Context) {
      */
     private fun findBondedAir(): BluetoothDevice? = try {
         val manager = appContext.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
-        manager.adapter?.bondedDevices?.firstOrNull {
-            it.name?.contains("Fitbit Air", ignoreCase = true) == true
-        }
+        val bonded = manager.adapter?.bondedDevices ?: return null
+        selectBondedAir(bonded, targetDeviceAddress, { it.address }, { it.name })
     } catch (_: SecurityException) {
         null
     }
@@ -1971,6 +1981,19 @@ internal class FitbitAirClient(context: Context) {
         /** Unsubscribing a stream drops its own waiting start, never another operation's. */
         internal fun cancelWaitingStream(deferred: AirDeferredStart<Operation>, stream: Operation): Boolean =
             deferred.cancel("CANCELLED", "The stream was cancelled.") { it == stream }
+
+        /** Selects the target bonded Air by address when configured, else by default name. */
+        internal fun <T> selectBondedAir(
+            devices: Collection<T>,
+            targetAddress: String?,
+            addressOf: (T) -> String?,
+            nameOf: (T) -> String?,
+        ): T? {
+            if (targetAddress != null) {
+                return devices.firstOrNull { addressOf(it)?.equals(targetAddress, ignoreCase = true) == true }
+            }
+            return devices.firstOrNull { nameOf(it)?.contains("Fitbit Air", ignoreCase = true) == true }
+        }
 
         /**
          * The runtime permissions a host must hold before calling: Bluetooth
