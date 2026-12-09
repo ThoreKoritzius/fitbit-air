@@ -25,10 +25,16 @@ import java.util.UUID
  * own logic drives the client exactly like a fresh connection.
  */
 @SuppressLint("MissingPermission")
-internal class AirWarmLink(private val context: Context) {
+internal class AirWarmLink(
+    private val context: Context,
+    private val onNeedsRebuild: (String) -> Unit = {},
+) {
     private val handler = Handler(Looper.getMainLooper())
     private val recent = ArrayDeque<Pair<Long, Int>>()
     private var closed = false
+    private var setupRetry: Runnable? = null
+    private val setupBackoff = SetupBackoff()
+    private var pendingRediscovery = false
 
     var gatt: BluetoothGatt? = null
         private set
@@ -63,6 +69,18 @@ internal class AirWarmLink(private val context: Context) {
 
     /** The active command's callback; null while idle. */
     @Volatile var delegate: BluetoothGattCallback? = null
+
+    /** Releases the active command's delegate and runs any deferred service rediscovery. */
+    fun releaseDelegate() {
+        delegate = null
+        if (!pendingRediscovery || closed) return
+        pendingRediscovery = false
+        val g = gatt ?: return
+        guarded {
+            if (closed || g !== gatt || delegate != null) return@guarded
+            if (!g.discoverServices()) scheduleSetupRetry(g, "service discovery declined") { it.discoverServices() }
+        }
+    }
 
     val address: String? get() = gatt?.device?.address
 
@@ -123,6 +141,9 @@ internal class AirWarmLink(private val context: Context) {
     fun close() {
         if (closed) return
         closed = true
+        setupRetry?.let(handler::removeCallbacks)
+        setupRetry = null
+        pendingRediscovery = false
         markNotReady()
         delegate = null
         val connection = gatt
@@ -157,6 +178,25 @@ internal class AirWarmLink(private val context: Context) {
         return false
     }
 
+    private fun scheduleSetupRetry(g: BluetoothGatt, step: String, action: (BluetoothGatt) -> Boolean) {
+        setupFailed(step)
+        val delay = setupBackoff.nextDelayMillis()
+        if (delay == null) {
+            onNeedsRebuild("setup_failed")
+            return
+        }
+        setupRetry?.let(handler::removeCallbacks)
+        val retry = Runnable {
+            setupRetry = null
+            if (closed || g !== gatt || ready || delegate != null) return@Runnable
+            AirBluetoothService.guard({ setupFailed("Bluetooth service stopped") }) {
+                if (!action(g)) scheduleSetupRetry(g, "$step (retry)", action)
+            }
+        }
+        setupRetry = retry
+        handler.postDelayed(retry, delay)
+    }
+
     private fun record(size: Int) {
         val now = SystemClock.elapsedRealtime()
         heardAt = now
@@ -172,9 +212,21 @@ internal class AirWarmLink(private val context: Context) {
             guarded {
                 if (closed || g !== gatt) return@guarded
                 if (status == BluetoothGatt.GATT_SUCCESS && newState == BluetoothProfile.STATE_CONNECTED) {
-                    if (!ready && !g.discoverServices()) setupFailed("service discovery declined")
+                    setupRetry?.let(handler::removeCallbacks)
+                    setupRetry = null
+                    setupBackoff.reset()
+                    if (!ready && delegate == null && !g.discoverServices()) {
+                        scheduleSetupRetry(g, "service discovery declined") { it.discoverServices() }
+                    }
                 } else {
+                    setupRetry?.let(handler::removeCallbacks)
+                    setupRetry = null
                     markNotReady()
+                    // Non-zero GATT error (e.g. status 133) on an idle warm link: request a rate-limited rebuild
+                    // instead of waiting 2-5 minutes for the watchdog.
+                    if (status != BluetoothGatt.GATT_SUCCESS && delegate == null) {
+                        onNeedsRebuild("gatt_$status")
+                    }
                 }
             }
         }
@@ -182,9 +234,12 @@ internal class AirWarmLink(private val context: Context) {
         override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
             delegate?.onServicesDiscovered(g, status)
             guarded {
-                if (closed || g !== gatt || ready) return@guarded
-                if (status != BluetoothGatt.GATT_SUCCESS) setupFailed("service discovery failed (status $status)")
-                else subscribe(g)
+                if (closed || g !== gatt || ready || delegate != null) return@guarded
+                if (status != BluetoothGatt.GATT_SUCCESS) {
+                    scheduleSetupRetry(g, "service discovery failed (status $status)") { it.discoverServices() }
+                } else if (!subscribe(g)) {
+                    scheduleSetupRetry(g, "subscription start failed") { subscribe(it) }
+                }
             }
         }
 
@@ -199,9 +254,16 @@ internal class AirWarmLink(private val context: Context) {
                 }
                 if (status == BluetoothGatt.GATT_SUCCESS) {
                     // Subscribing again keeps a ready link ready and settled.
+                    setupRetry?.let(handler::removeCallbacks)
+                    setupRetry = null
+                    setupBackoff.reset()
                     if (!ready) readyAt = SystemClock.elapsedRealtime()
                     ready = true
-                } else setupFailed("subscription failed (status $status)")
+                } else if (delegate == null) {
+                    scheduleSetupRetry(g, "subscription failed (status $status)") { subscribe(it) }
+                } else {
+                    setupFailed("subscription failed (status $status)")
+                }
             }
         }
 
@@ -218,11 +280,16 @@ internal class AirWarmLink(private val context: Context) {
 
         override fun onServiceChanged(g: BluetoothGatt) {
             delegate?.onServiceChanged(g)
-            // Cached handles may be stale: rediscover and subscribe again.
+            // Cached handles may be stale: rediscover and subscribe again,
+            // but defer until any active command finishes using the link.
             guarded {
                 if (closed || g !== gatt) return@guarded
                 markNotReady()
-                g.discoverServices()
+                if (delegate != null) {
+                    pendingRediscovery = true
+                } else if (!g.discoverServices()) {
+                    scheduleSetupRetry(g, "service rediscovery declined") { it.discoverServices() }
+                }
             }
         }
 
@@ -242,6 +309,18 @@ internal class AirWarmLink(private val context: Context) {
         override fun onReadRemoteRssi(g: BluetoothGatt, rssi: Int, status: Int) {
             delegate?.onReadRemoteRssi(g, rssi, status)
         }
+    }
+
+    /** Bounded backoff for in-place warm-link setup retries before requesting a rebuild. */
+    internal class SetupBackoff(
+        private val delaysMillis: LongArray = SETUP_RETRY_DELAYS_MS,
+    ) {
+        private var attempt = 0
+
+        fun nextDelayMillis(): Long? =
+            if (attempt < delaysMillis.size) delaysMillis[attempt++] else null
+
+        fun reset() { attempt = 0 }
     }
 
     /** Main-thread state. A missing/failed reply retires this GATT instance. */
@@ -265,6 +344,7 @@ internal class AirWarmLink(private val context: Context) {
     companion object {
         const val SETTLE_MILLIS = 3_000L
         const val STUCK_MILLIS = 120_000L
+        internal val SETUP_RETRY_DELAYS_MS = longArrayOf(2_000L, 5_000L, 15_000L)
         /**
          * Google Health syncs with the Air every few minutes, and the link
          * hears that traffic. AirBuzz reports an open link that stayed
