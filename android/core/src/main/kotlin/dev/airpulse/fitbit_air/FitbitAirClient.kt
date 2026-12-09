@@ -73,8 +73,11 @@ internal class FitbitAirClient(context: Context) {
     /** The host asked to keep a warm link; rebuilt after it fails or Bluetooth restarts. */
     private var warmLinkWanted = false
     private var warmLinkWatchdog: Runnable? = null
+    private var warmLinkRebuildRetry: Runnable? = null
+    private var warmLinkRebuildAttempts = 0
     private var adapterReceiver: BroadcastReceiver? = null
     private var lastWarmLinkRebuild = 0L
+    private var linkPriorityCooldown: Runnable? = null
     private var operationCallback: BluetoothGattCallback? = null
     private var sessionRxPackets = 0
     /** Packets the Air sent during the current operation, across reconnects and retries. */
@@ -774,16 +777,14 @@ internal class FitbitAirClient(context: Context) {
         if (usesSession && warm != null && warm.isSettled(SystemClock.elapsedRealtime()) &&
             warm.address == device.address && warm.refreshSubscription()) {
             // Already connected and subscribed: skip setup and decide from known traffic.
+            // Do NOT boost connection priority before the DTLS handshake: on a fast link
+            // Google Health tends to answer the Air's handshake first and both stall.
+            // TLS_STATE_SESSION boosts the link once our session exists.
+            cancelLinkPriorityCooldown()
             val connection = warm.gatt!!
             warm.delegate = callback
             gatt = connection
             usingWarmLink = true
-            // The idle link (~150 ms with peripheral latency) dominates the
-            // handshake. Request the fast link now; the update needs several
-            // slow radio events to take effect. closeTransport() releases it.
-            AirBluetoothService.guard(::serviceDiedOffDispatch) {
-                linkBoosted = connection.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH)
-            }
             guardedPost { if (gatt === connection) holdWhileChannelBusy(connection, device) }
             return
         }
@@ -833,6 +834,7 @@ internal class FitbitAirClient(context: Context) {
         gatt = null
         usingWarmLink = false
         linkBoosted = false
+        txQueue.reset()
         handshakeAttempts = 0
         connectFresh(device, callback)
     }
@@ -866,7 +868,9 @@ internal class FitbitAirClient(context: Context) {
             // Called straight from keepLinkWarm too: a dead Bluetooth service leaves no warm
             // link, and the watchdog or Bluetooth coming back builds it later.
             AirBluetoothService.guard(::serviceDiedOffDispatch) {
-                warmLink = AirWarmLink(appContext).also { it.start(device) }
+                warmLink = AirWarmLink(appContext) { reason ->
+                    scheduleWarmLinkRebuild(reason)
+                }.also { it.start(device) }
             }
             lastWarmLinkRebuild = SystemClock.elapsedRealtime()
         }
@@ -899,6 +903,7 @@ internal class FitbitAirClient(context: Context) {
                     }) {
                         val now = SystemClock.elapsedRealtime()
                         val link = warmLink
+                        if (link != null && link.ready) warmLinkRebuildAttempts = 0
                         if (link == null || (link.isStuck(now) && now - lastWarmLinkRebuild >= WARM_REBUILD_MIN_MS)) {
                             rebuildWarmLink(if (link == null) "missing" else "stuck")
                         } else if (pendingResult == null && link.delegate == null) {
@@ -963,13 +968,51 @@ internal class FitbitAirClient(context: Context) {
         if (warmLinkWanted) warmLinkAfterRelease(address)
     }
 
+    /** Schedules a bounded-backoff warm-link rebuild after setup failure or GATT error. */
+    private fun scheduleWarmLinkRebuild(reason: String) {
+        if (!warmLinkWanted || closed || warmLinkRebuildRetry != null) return
+        val delay = warmRebuildDelayMillis(warmLinkRebuildAttempts++) ?: return
+        val retry = Runnable {
+            warmLinkRebuildRetry = null
+            if (warmLinkWanted && !closed && warmLink?.ready != true) rebuildWarmLink(reason)
+        }
+        warmLinkRebuildRetry = retry
+        handler.postDelayed(retry, delay)
+    }
+
+    /** Cancels any pending idle low-power priority downgrade on the warm link. */
+    private fun cancelLinkPriorityCooldown() {
+        linkPriorityCooldown?.let(handler::removeCallbacks)
+        linkPriorityCooldown = null
+    }
+
+    /** Restores low-power link priority after a brief idle window so back-to-back commands stay fast. */
+    private fun scheduleLinkPriorityCooldown(connection: BluetoothGatt) {
+        cancelLinkPriorityCooldown()
+        val cooldown = Runnable {
+            linkPriorityCooldown = null
+            if (closed || pendingResult != null || warmLink?.gatt !== connection || !linkBoosted) return@Runnable
+            AirBluetoothService.guard(::serviceDiedOffDispatch) {
+                connection.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_LOW_POWER)
+            }
+            linkBoosted = false
+        }
+        linkPriorityCooldown = cooldown
+        handler.postDelayed(cooldown, LINK_PRIORITY_COOLDOWN_MS)
+    }
+
     private fun stopWarmLink(preserveBorrowed: Boolean = false) {
         warmLinkWanted = false
+        cancelLinkPriorityCooldown()
+        warmLinkRebuildRetry?.let(handler::removeCallbacks)
+        warmLinkRebuildRetry = null
+        warmLinkRebuildAttempts = 0
         warmLinkWatchdog?.let(handler::removeCallbacks)
         warmLinkWatchdog = null
         adapterReceiver?.let { runCatching { appContext.unregisterReceiver(it) } }
         adapterReceiver = null
         if (preserveBorrowed && usingWarmLink) return
+        linkBoosted = false
         warmLink?.close()
         warmLink = null
     }
@@ -1911,10 +1954,6 @@ internal class FitbitAirClient(context: Context) {
         BundledNativeLoader.closeAsync(closingCapture, closingEndpoint, closingStack, closingRx, closingTx)
         txCharacteristic = null
         txQueue.reset()
-        trace.step("linkPriority", closingGatt != null && linkBoosted) {
-            closingGatt?.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_LOW_POWER)
-        }
-        linkBoosted = false
         val onWarmLink = closingGatt != null && closingGatt === warmLink?.gatt
         val keepWarm = onWarmLink && !warmLinkUnresponsive
         if (onWarmLink && warmLinkUnresponsive) {
@@ -1924,13 +1963,27 @@ internal class FitbitAirClient(context: Context) {
             android.util.Log.d("FitbitAir", "warm link unresponsive; replacing")
             AirTransportDiagnostics.recordLinkRecovery("dropped_no_reply")
             trace.note("warmLink", "dropped")
+            trace.note("linkPriority", "not_present")
+            cancelLinkPriorityCooldown()
+            linkBoosted = false
             warmLink?.close()
             warmLink = null
         } else if (keepWarm) {
-            // The warm link stays connected for the next command.
-            warmLink?.delegate = null
+            // The warm link stays connected for the next command. Defer restoring
+            // LOW_POWER briefly so back-to-back commands do not churn link parameters.
+            warmLink?.releaseDelegate()
             trace.note("warmLink", "kept")
+            if (linkBoosted && closingGatt != null) {
+                trace.note("linkPriority", "cooldown")
+                scheduleLinkPriorityCooldown(closingGatt)
+            } else {
+                trace.note("linkPriority", "not_present")
+            }
         } else {
+            // Fresh connections are about to disconnect/close: skip LOW_POWER
+            // so we do not emit a parameter update on a tearing-down link.
+            trace.note("linkPriority", "skipped_disconnect")
+            linkBoosted = false
             trace.step("gattDisconnect", closingGatt != null) { closingGatt?.disconnect() }
             trace.step("gattClose", closingGatt != null) { closingGatt?.close() }
         }
@@ -2001,6 +2054,11 @@ internal class FitbitAirClient(context: Context) {
         private const val WARM_SILENCE_MS = 2_000L
         private const val WARM_WATCHDOG_MS = 60_000L
         private const val WARM_REBUILD_MIN_MS = 300_000L
+        private const val LINK_PRIORITY_COOLDOWN_MS = 3_000L
+        internal val WARM_REBUILD_BACKOFF_MS = longArrayOf(15_000L, 30_000L, 60_000L)
+
+        internal fun warmRebuildDelayMillis(attempt: Int): Long? =
+            WARM_REBUILD_BACKOFF_MS.getOrNull(attempt)
         private const val HOLD_TICK_MS = 100L
         private const val LOST_RACE_RETRY_MS = 1_500L
         /** DTLS error observed when Google Health answered the same handshake. */

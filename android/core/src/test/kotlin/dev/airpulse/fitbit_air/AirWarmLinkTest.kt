@@ -60,4 +60,22 @@ class AirWarmLinkTest {
         // A new spell starts with a fresh subscription, not a rebuild.
         assertEquals(AirWarmLink.Idle.RESUBSCRIBE, idle(now = heard + deaf, heard = heard, resubscribed = resubscribed))
     }
+
+    @Test fun `setup backoff retries with bounded delays and resets on recovery`() {
+        val backoff = AirWarmLink.SetupBackoff()
+        assertEquals(2_000L, backoff.nextDelayMillis())
+        assertEquals(5_000L, backoff.nextDelayMillis())
+        assertEquals(15_000L, backoff.nextDelayMillis())
+        assertNull(backoff.nextDelayMillis())
+
+        backoff.reset()
+        assertEquals(2_000L, backoff.nextDelayMillis())
+    }
+
+    @Test fun `warm rebuild backoff scales up and caps out`() {
+        assertEquals(15_000L, FitbitAirClient.warmRebuildDelayMillis(0))
+        assertEquals(30_000L, FitbitAirClient.warmRebuildDelayMillis(1))
+        assertEquals(60_000L, FitbitAirClient.warmRebuildDelayMillis(2))
+        assertNull(FitbitAirClient.warmRebuildDelayMillis(3))
+    }
 }

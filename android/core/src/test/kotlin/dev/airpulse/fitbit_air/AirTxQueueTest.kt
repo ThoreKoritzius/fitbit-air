@@ -76,4 +76,17 @@ class AirTxQueueTest {
         queue.add(packet(3))
         assertArrayEquals(packet(3), queue.next(warm))
     }
+
+    @Test fun `fallback to a fresh connection resets the declined retry budget`() {
+        queue.add(packet(1))
+        repeat(AirTxQueue.MAX_DECLINED_IN_A_ROW) {
+            assertTrue(queue.declined(warm, queue.next(warm)!!))
+        }
+        assertFalse(queue.declined(warm, queue.next(warm)!!))
+
+        // After silent-link fallback, the fresh connection gets a fresh retry budget.
+        queue.reset()
+        queue.add(packet(2))
+        assertTrue(queue.declined(fresh, queue.next(fresh)!!))
+    }
 }

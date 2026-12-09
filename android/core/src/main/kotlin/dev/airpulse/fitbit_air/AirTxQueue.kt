@@ -27,6 +27,7 @@ internal class AirTxQueue {
     @Synchronized fun next(connection: Any): ByteArray? {
         if (writingOn === connection) return null
         val packet = packets.removeFirstOrNull() ?: return null
+        if (writingOn != null && writingOn !== connection) declinedInARow = 0
         writingOn = connection
         return packet
     }
