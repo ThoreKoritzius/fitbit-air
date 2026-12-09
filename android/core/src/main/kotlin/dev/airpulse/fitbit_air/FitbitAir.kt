@@ -14,8 +14,9 @@ fun interface AirSubscription {
  * results as the Dart `FitbitAir` class.
  *
  * - The Air must be paired in Google Health on the same phone.
- * - Call on the main thread. Callbacks and stream events run there, always
- *   after the call has returned (never inside it), exactly once per call.
+ * - Safe to call from any thread; calls are marshalled onto the main thread,
+ *   and callbacks and stream events always run there, after the call has
+ *   returned (never inside it), exactly once per call.
  * - One operation at a time; others fail with `BUSY`. For notifications, put
  *   an [AirHapticDispatcher] in front, which queues, dedupes and expires.
  * - The library never asks for permissions: request [requiredPermissions]
@@ -28,45 +29,65 @@ fun interface AirSubscription {
 class FitbitAir(context: Context) {
     internal val client = FitbitAirClient(context)
     private val main = Handler(Looper.getMainLooper())
+    private val streams = AirStreamHub(
+        isMainThread = { Looper.myLooper() == Looper.getMainLooper() },
+        postMain = { action -> main.post(action) },
+    )
+
+    private inline fun onMain(crossinline action: () -> Unit) = streams.onMain { action() }
 
     // Commands
 
     /** Whether a Fitbit Air is bonded to this phone (paired in Google Health). */
-    fun isAirPaired(callback: (Result<Boolean>) -> Unit) = client.isAirPaired(reply(callback) { it as Boolean })
+    fun isAirPaired(callback: (Result<Boolean>) -> Unit) = onMain {
+        client.isAirPaired(reply(callback) { it as Boolean })
+    }
 
     /** Whether the paired Air is connected to this phone right now. */
-    fun isAirConnected(callback: (Result<Boolean>) -> Unit) = client.isAirConnected(reply(callback) { it as Boolean })
+    fun isAirConnected(callback: (Result<Boolean>) -> Unit) = onMain {
+        client.isAirConnected(reply(callback) { it as Boolean })
+    }
 
-    fun readDeviceInfo(callback: (Result<AirDeviceInfo>) -> Unit) = client.readDeviceInfo(map(callback, AirParse::deviceInfo))
+    fun readDeviceInfo(callback: (Result<AirDeviceInfo>) -> Unit) = onMain {
+        client.readDeviceInfo(map(callback, AirParse::deviceInfo))
+    }
 
-    fun readBattery(callback: (Result<AirBattery>) -> Unit) = client.readBattery(map(callback, AirParse::battery))
+    fun readBattery(callback: (Result<AirBattery>) -> Unit) = onMain {
+        client.readBattery(map(callback, AirParse::battery))
+    }
 
     /** The Air's signal strength (RSSI, dBm). */
-    fun readSignalStrength(callback: (Result<Int>) -> Unit) =
+    fun readSignalStrength(callback: (Result<Int>) -> Unit) = onMain {
         client.readSignalStrength(map(callback) { (it["rssi"] as Number).toInt() })
+    }
 
     /** One standard heart-rate measurement, from the Air or from the sensor [deviceId]. */
-    fun readHeartRate(deviceId: String? = null, callback: (Result<AirHeartRate>) -> Unit) =
+    fun readHeartRate(deviceId: String? = null, callback: (Result<AirHeartRate>) -> Unit) = onMain {
         client.readHeartRate(deviceId, map(callback, AirParse::heartRate))
+    }
 
     /** Heart-rate sensors nearby, scanned for 8 s. Needs [requiredPermissions] with `needsScan`. */
-    fun scanHeartRateDevices(callback: (Result<List<AirHeartRateDevice>>) -> Unit) =
+    fun scanHeartRateDevices(callback: (Result<List<AirHeartRateDevice>>) -> Unit) = onMain {
         client.scanHeartRateDevices(map(callback, AirParse::heartRateDevices))
+    }
 
-    fun getHapticIntensity(callback: (Result<HapticIntensity>) -> Unit) =
+    fun getHapticIntensity(callback: (Result<HapticIntensity>) -> Unit) = onMain {
         client.getHapticIntensity(map(callback) { HapticIntensity.fromWireValue((it["intensity"] as Number).toInt()) })
+    }
 
     /** Changes the Air's persistent strength, which also sets its alarm strength. */
-    fun setHapticIntensity(intensity: HapticIntensity, callback: (Result<HapticChangeResult>) -> Unit) =
+    fun setHapticIntensity(intensity: HapticIntensity, callback: (Result<HapticChangeResult>) -> Unit) = onMain {
         client.setHapticIntensity(intensity.wireValue, map(callback, AirParse::hapticChange))
+    }
 
     /**
      * One pulse, verified by reading the strength back. With [intensity]
      * null the wearer's own strength is kept; otherwise the Air keeps the
      * new strength.
      */
-    fun tap(intensity: HapticIntensity? = null, callback: (Result<TapResult>) -> Unit) =
+    fun tap(intensity: HapticIntensity? = null, callback: (Result<TapResult>) -> Unit) = onMain {
         client.tap(intensity?.wireValue, map(callback, AirParse::tap))
+    }
 
     /**
      * Pulses about every [gapMillis] inside one secure session, until
@@ -80,30 +101,39 @@ class FitbitAir(context: Context) {
         maxMillis: Long = 45_000,
         pulses: Int? = null,
         callback: (Result<AirRingResult>) -> Unit,
-    ) = client.ring(intensity?.wireValue, gapMillis, maxMillis, pulses, map(callback, AirParse::ring))
+    ) = onMain {
+        client.ring(intensity?.wireValue, gapMillis, maxMillis, pulses, map(callback, AirParse::ring))
+    }
 
     /** Stops the running ring; it then restores and its callback reports. */
-    fun stopRing() = client.stopRing()
+    fun stopRing() = onMain { client.stopRing() }
 
     /** One pulse by switching to the other strength, which is kept. */
-    fun pulse(callback: (Result<HapticChangeResult>) -> Unit) = client.pulse(map(callback, AirParse::hapticChange))
+    fun pulse(callback: (Result<HapticChangeResult>) -> Unit) = onMain {
+        client.pulse(map(callback, AirParse::hapticChange))
+    }
 
     /** A haptic test: switches strength and back, then verifies the original is restored. */
-    fun vibrate(callback: (Result<VibrationResult>) -> Unit) = client.vibrate(map(callback, AirParse::vibration))
+    fun vibrate(callback: (Result<VibrationResult>) -> Unit) = onMain {
+        client.vibrate(map(callback, AirParse::vibration))
+    }
 
     /**
      * Keeps a listen-only link to the Air between commands, so commands skip
      * connection setup (about 0.5 s instead of several). Google Health keeps
      * syncing. Off by default.
      */
-    fun keepLinkWarm(enabled: Boolean, callback: (Result<Unit>) -> Unit = {}) =
+    fun keepLinkWarm(enabled: Boolean, callback: (Result<Unit>) -> Unit = {}) = onMain {
         client.keepLinkWarm(enabled, reply(callback) { })
+    }
 
     /**
      * Cancels the running operation. A ring stops and restores; a haptic
      * write being verified cannot be cancelled (`CANNOT_CANCEL_WRITE`).
      */
-    fun cancelOperation(callback: (Result<Unit>) -> Unit = {}) = client.cancelOperation(reply(callback) { })
+    fun cancelOperation(callback: (Result<Unit>) -> Unit = {}) = onMain {
+        client.cancelOperation(reply(callback) { })
+    }
 
     /** Recent transport cleanups and link recoveries, for bug reports. Contains no identifiers. */
     fun transportDiagnostics(): Map<String, Any> = client.transportDiagnostics()
@@ -134,15 +164,12 @@ class FitbitAir(context: Context) {
 
     /** Cancels reads and subscriptions. In-flight writes finish verification and
      * restoration before the channel is released. Closing twice is safe. */
-    fun close() {
-        current.clear()
+    fun close() = onMain {
+        streams.clear()
         client.close()
     }
 
     private enum class Stream { HEART_RATE, CONNECTION, FINDER }
-
-    /** The live sink per stream, so cancelling an old subscription leaves a newer one running. */
-    private val current = mutableMapOf<Stream, AirEventSink>()
 
     private fun <T> watch(
         stream: Stream,
@@ -151,38 +178,7 @@ class FitbitAir(context: Context) {
         onError: (FitbitAirException) -> Unit,
         start: (AirEventSink) -> Unit,
         stop: () -> Unit,
-    ): AirSubscription {
-        // Events are posted, so none arrives before this returns the subscription,
-        // and none after it was cancelled.
-        val sink = object : AirEventSink {
-            var ended = false
-            private fun live() = !ended && current[stream] === this
-            override fun success(event: Any?) = main.post {
-                if (!live()) return@post
-                // Like Dart: an event that cannot be read is reported; the stream goes on.
-                runCatching { parse(event as Map<*, *>) }.fold(onValue) {
-                    onError(FitbitAirException("INVALID_RESPONSE", "The Air sent an unexpected event."))
-                }
-            }.let { }
-            override fun error(code: String, message: String) = main.post {
-                if (live()) onError(FitbitAirException(code, message))
-            }.let { }
-            override fun endOfStream() = main.post {
-                if (current[stream] === this) current.remove(stream)
-                ended = true
-            }.let { }
-        }
-        if (current.remove(stream) != null) stop()
-        current[stream] = sink
-        start(sink)
-        return AirSubscription {
-            if (current[stream] === sink) {
-                current.remove(stream)
-                stop()
-            }
-            sink.ended = true
-        }
-    }
+    ): AirSubscription = streams.watch(stream, parse, onValue, onError, start, stop)
 
     companion object {
         /** The runtime permissions to hold before calling; [needsScan] for [scanHeartRateDevices]. */
@@ -206,14 +202,76 @@ class FitbitAir(context: Context) {
             val result = runCatching { convert(value) }.recoverCatching { error ->
                 throw error as? FitbitAirException ?: FitbitAirException("INVALID_RESPONSE", "The Air sent an unexpected result.")
             }
-            main.post { callback(result) }
+            streams.post { callback(result) }
         }
         override fun error(code: String, message: String) {
-            main.post { callback(Result.failure(FitbitAirException(code, message))) }
+            streams.post { callback(Result.failure(FitbitAirException(code, message))) }
         }
     }
 
     private fun <T> map(callback: (Result<T>) -> Unit, convert: (Map<*, *>) -> T) = reply(callback) { value ->
         convert(value as? Map<*, *> ?: throw FitbitAirException("EMPTY_RESULT", "No result returned."))
+    }
+}
+
+/** Marshals [FitbitAir] calls and stream subscriptions onto the main thread. */
+internal class AirStreamHub(
+    private val isMainThread: () -> Boolean,
+    private val postMain: (() -> Unit) -> Unit,
+) {
+    /** The live sink per stream, so cancelling an old subscription leaves a newer one running. */
+    private val current = mutableMapOf<Any, AirEventSink>()
+
+    fun onMain(action: () -> Unit) {
+        if (isMainThread()) action() else postMain(action)
+    }
+
+    fun post(action: () -> Unit) = postMain(action)
+
+    fun clear() = current.clear()
+
+    fun <T> watch(
+        stream: Any,
+        parse: (Map<*, *>) -> T,
+        onValue: (T) -> Unit,
+        onError: (FitbitAirException) -> Unit,
+        start: (AirEventSink) -> Unit,
+        stop: () -> Unit,
+    ): AirSubscription {
+        // Events are posted, so none arrives before this returns the subscription,
+        // and none after it was cancelled.
+        val sink = object : AirEventSink {
+            @Volatile var ended = false
+            private fun live() = !ended && current[stream] === this
+            override fun success(event: Any?) = postMain {
+                if (!live()) return@postMain
+                // Like Dart: an event that cannot be read is reported; the stream goes on.
+                runCatching { parse(event as Map<*, *>) }.fold(onValue) {
+                    onError(FitbitAirException("INVALID_RESPONSE", "The Air sent an unexpected event."))
+                }
+            }
+            override fun error(code: String, message: String) = postMain {
+                if (live()) onError(FitbitAirException(code, message))
+            }
+            override fun endOfStream() = postMain {
+                if (current[stream] === this) current.remove(stream)
+                ended = true
+            }
+        }
+        onMain {
+            if (sink.ended) return@onMain
+            if (current.remove(stream) != null) stop()
+            current[stream] = sink
+            start(sink)
+        }
+        return AirSubscription {
+            sink.ended = true
+            onMain {
+                if (current[stream] === sink) {
+                    current.remove(stream)
+                    stop()
+                }
+            }
+        }
     }
 }

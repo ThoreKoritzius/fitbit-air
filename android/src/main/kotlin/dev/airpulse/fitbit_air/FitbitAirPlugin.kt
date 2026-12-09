@@ -91,20 +91,20 @@ class FitbitAirPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHa
             "pulse" -> withPermission(reply) { client.pulse(reply) }
             // Invalid arguments are reported before any permission request.
             "setHapticIntensity" -> {
-                val intensity = call.argument<Int>("intensity")
+                val intensity = call.boundedIntArgument("intensity", 2..3)
                 if (intensity !in setOf(2, 3)) client.setHapticIntensity(intensity, reply)
                 else withPermission(reply) { client.setHapticIntensity(intensity, reply) }
             }
             "tap" -> {
-                val intensity = call.argument<Int>("intensity")
+                val intensity = call.boundedIntArgument("intensity", 2..3)
                 if (intensity != null && intensity !in setOf(2, 3)) client.tap(intensity, reply)
                 else withPermission(reply) { client.tap(intensity, reply) }
             }
             "ring" -> {
-                val intensity = call.argument<Int>("intensity")
-                val gapMillis = (call.argument<Int>("gapMillis") ?: 700).toLong()
-                val maxMillis = (call.argument<Int>("maxMillis") ?: 45_000).toLong()
-                val pulses = call.argument<Int>("pulses")
+                val intensity = call.boundedIntArgument("intensity", 2..3)
+                val gapMillis = call.argument<Number>("gapMillis")?.toLong() ?: 700L
+                val maxMillis = call.argument<Number>("maxMillis")?.toLong() ?: 45_000L
+                val pulses = call.boundedIntArgument("pulses", 1..100)
                 val valid = (pulses == null || pulses in 1..100) && (intensity == null || intensity in setOf(2, 3)) &&
                     gapMillis in FitbitAirClient.MIN_RING_GAP_MS..5_000L && maxMillis in 1_000L..300_000L
                 if (!valid) client.ring(intensity, gapMillis, maxMillis, pulses, reply)
@@ -175,6 +175,11 @@ class FitbitAirPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHa
         const val CHANNEL = "fitbit_air"
         const val PERMISSION_REQUEST = 49217
     }
+}
+
+private fun MethodCall.boundedIntArgument(key: String, range: IntRange): Int? {
+    val value = argument<Number>(key)?.toLong() ?: return null
+    return if (value in range.first.toLong()..range.last.toLong()) value.toInt() else -1
 }
 
 private fun MethodChannel.Result.asReply() = object : AirReply {
