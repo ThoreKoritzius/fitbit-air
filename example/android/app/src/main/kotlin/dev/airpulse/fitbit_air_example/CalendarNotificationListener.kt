@@ -37,29 +37,35 @@ class CalendarNotificationListener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         val relay = CalendarRelayService.active
-        val callType = callType(sbn.notification)
+        val n = sbn.notification
+        val callType = callType(n)
         val ringing = relay?.isCallTracked(sbn.key) == true
-        val callStyle = runCatching { sbn.notification.extras.getString(Notification.EXTRA_TEMPLATE) }.getOrNull()
-            ?.endsWith("\$CallStyle") == true
-        val declaredType = runCatching { sbn.notification.extras.getInt(RelayCallPolicy.EXTRA_CALL_TYPE) }.getOrDefault(0)
-        if (sbn.notification.category == Notification.CATEGORY_CALL || sbn.notification.fullScreenIntent != null || ringing) runCatching {
+        val callStyle = isCallStyle(n)
+        val declaredType = runCatching { n.extras.getInt(RelayCallPolicy.EXTRA_CALL_TYPE) }.getOrDefault(0)
+        val fullScreen = n.fullScreenIntent != null
+        val insistent = n.flags and Notification.FLAG_INSISTENT != 0
+        val ongoing = n.flags and Notification.FLAG_ONGOING_EVENT != 0
+        val summaryFlag = n.flags and Notification.FLAG_GROUP_SUMMARY != 0
+        val hasAnswerIntent = hasAnswerIntent(n)
+        val isCall = n.category == Notification.CATEGORY_CALL
+        if (isCall || fullScreen || callStyle || declaredType != 0 || ringing) runCatching {
             // Shape only, never the caller: shows in the diagnostic report whether a call was recognized.
             // Diagnostics only: a failure here must never keep a call from ringing.
-            val n = sbn.notification
             val signal = mapOf(
                 "atMillis" to System.currentTimeMillis(), "package" to sbn.packageName,
-                "category" to n.category, "declaredType" to runCatching { n.extras.getInt(RelayCallPolicy.EXTRA_CALL_TYPE) }.getOrDefault(0),
-                "fullScreen" to (n.fullScreenIntent != null), "ongoing" to (n.flags and Notification.FLAG_ONGOING_EVENT != 0),
+                "category" to n.category, "declaredType" to declaredType,
+                "fullScreen" to fullScreen, "ongoing" to ongoing, "insistent" to insistent,
+                "summary" to summaryFlag, "hasAnswerIntent" to hasAnswerIntent,
                 "style" to n.extras.getString(Notification.EXTRA_TEMPLATE)?.substringAfterLast('$'),
                 "recognized" to (callType == RelayCallPolicy.INCOMING), "whileRinging" to ringing,
             )
             RelayCallSignals.seen(sbn.key, signal)
             android.util.Log.i("AirRelay", "call-like notification: $signal")
         }
-        when (RelayCallPolicy.route(callType, sbn.notification.category == Notification.CATEGORY_CALL, ringing, callStyle, declaredType)) {
+        when (RelayCallPolicy.route(callType, isCall, ringing, callStyle, declaredType, fullScreen, insistent, ongoing)) {
             RelayCallPolicy.Route.INCOMING -> {
                 if (relay == null) RelayCallSignals.outcome(sbn.key, "relay_off")
-                relay?.onIncomingCallNotification(sbn.packageName, sbn.key, sbn.postTime, caller(sbn.notification))
+                relay?.onIncomingCallNotification(sbn.packageName, sbn.key, sbn.postTime, caller(n))
                 return
             }
             RelayCallPolicy.Route.NOT_RINGING -> relay?.onCallNotRinging(sbn.key, "no longer ringing")
@@ -67,14 +73,13 @@ class CalendarNotificationListener : NotificationListenerService() {
         }
         if (callType == RelayCallPolicy.ONGOING ||
             callType == RelayCallPolicy.SCREENING) return
-        runCatching { RelayConversations.observe(sbn.packageName, sbn.notification, sbn.isOngoing, appLabel(sbn.packageName)) }
+        runCatching { RelayConversations.observe(sbn.packageName, n, sbn.isOngoing, appLabel(sbn.packageName)) }
             .onFailure { RelayConversations.captureError() }
         if (relay == null) return
         if (!relay.acceptsPackage(sbn.packageName)) return
         val ranking = runCatching {
             NotificationListenerService.Ranking().takeIf { currentRanking?.getRanking(sbn.key, it) == true }
         }.getOrNull()
-        val n = sbn.notification
         val summary = n.flags and Notification.FLAG_GROUP_SUMMARY != 0
         val importance = ranking?.importance ?: android.app.NotificationManager.IMPORTANCE_UNSPECIFIED
         val groupAlertBehavior = if (Build.VERSION.SDK_INT >= 26) n.groupAlertBehavior else Notification.GROUP_ALERT_ALL
@@ -203,12 +208,27 @@ class CalendarNotificationListener : NotificationListenerService() {
         /** Notification.EXTRA_CALL_PERSON, spelled out so older Android never needs it. */
         private const val EXTRA_CALL_PERSON = "android.callPerson"
 
+        private fun isCallStyle(notification: Notification): Boolean = runCatching {
+            notification.extras.getString(Notification.EXTRA_TEMPLATE)?.endsWith("\$CallStyle") == true
+        }.getOrDefault(false)
+
+        @Suppress("DEPRECATION")
+        private fun hasAnswerIntent(notification: Notification): Boolean = runCatching {
+            notification.extras.getParcelable<android.os.Parcelable>(RelayCallPolicy.EXTRA_ANSWER_INTENT) != null
+        }.getOrDefault(false)
+
         /** Works on every Android version: older ones just never declare a call type. */
         private fun callType(notification: Notification): Int = RelayCallPolicy.callType(
             isCall = notification.category == Notification.CATEGORY_CALL,
             summary = notification.flags and Notification.FLAG_GROUP_SUMMARY != 0,
             declaredType = runCatching { notification.extras.getInt(RelayCallPolicy.EXTRA_CALL_TYPE) }.getOrDefault(0),
             fullScreen = notification.fullScreenIntent != null,
+            callStyle = isCallStyle(notification),
+            hasAnswerIntent = hasAnswerIntent(notification),
+            insistent = notification.flags and Notification.FLAG_INSISTENT != 0,
+            ongoing = notification.flags and Notification.FLAG_ONGOING_EVENT != 0,
+            isAlarm = notification.category == Notification.CATEGORY_ALARM,
+            hasCallActions = (notification.actions?.size ?: 0) >= 2,
         )
 
         var connected = false

@@ -22,6 +22,9 @@ internal class RelayRingingCalls {
 
     // A later call may reuse the notification key. It cannot revive a queued alert.
     fun isRinging(ring: Ring): Boolean = active[ring.key] === ring
+
+    /** Keys of currently ringing calls (used to stop VoIP calls on audio-mode answer/end). */
+    fun activeKeys(): List<String> = active.keys.toList()
 }
 
 /**
@@ -68,16 +71,41 @@ internal object RelayCallPolicy {
      */
     const val EXTRA_CALL_TYPE = "android.callType"
 
+    /** Notification.EXTRA_ANSWER_INTENT, set by CallStyle.forIncomingCall (API 31+). */
+    const val EXTRA_ANSWER_INTENT = "android.answerIntent"
+
     /**
-     * The call type of a call notification, or 0. Apps using CallStyle say so
-     * in EXTRA_CALL_TYPE; Google's Phone app (seen on Android 17) posts a
-     * ringing call without it. A ringing call opens the full-screen incoming
-     * call screen, an ongoing one does not, so that marks it as incoming.
+     * The call type of a call notification, or 0.
+     *
+     * - Apps using CallStyle declare [EXTRA_CALL_TYPE] (even when they omit
+     *   `CATEGORY_CALL` or set `FLAG_GROUP_SUMMARY`, as WhatsApp does on its
+     *   incoming call notification), or attach [EXTRA_ANSWER_INTENT].
+     * - Dialers (such as Google Phone on Android 17) post `CATEGORY_CALL` with
+     *   a full-screen incoming call screen.
+     * - VoIP apps may also post a full-screen incoming call without
+     *   `CATEGORY_CALL`, marked by `FLAG_INSISTENT` or by `FLAG_ONGOING_EVENT`
+     *   with call actions.
+     *   Alarms and plain (non-CallStyle, non-full-screen) group summaries are
+     *   excluded.
      */
-    fun callType(isCall: Boolean, summary: Boolean, declaredType: Int, fullScreen: Boolean): Int = when {
-        !isCall || summary -> 0
+    fun callType(
+        isCall: Boolean,
+        summary: Boolean,
+        declaredType: Int,
+        fullScreen: Boolean,
+        callStyle: Boolean = false,
+        hasAnswerIntent: Boolean = false,
+        insistent: Boolean = false,
+        ongoing: Boolean = false,
+        isAlarm: Boolean = false,
+        hasCallActions: Boolean = false,
+    ): Int = when {
+        isAlarm -> 0
         declaredType != 0 -> declaredType
-        fullScreen -> INCOMING
+        callStyle && hasAnswerIntent -> INCOMING
+        isCall && fullScreen -> INCOMING
+        summary -> 0
+        fullScreen && (insistent || (ongoing && hasCallActions)) -> INCOMING
         else -> 0
     }
 
@@ -85,12 +113,23 @@ internal object RelayCallPolicy {
      * Whether a re-post of a call that is ringing still rings. Google's Phone
      * app (seen on a Pixel with Android 17, phone on silent) moves a ringing
      * call to a CallStyle notification without the call category about a
-     * second after it appears, while the call keeps ringing. Only a post that
-     * declares the call ongoing (answered) or screened ends the ring there;
-     * anything that is not CallStyle at all means the call is over.
+     * second after it appears, while the call keeps ringing. VoIP apps may
+     * likewise re-post a full-screen ongoing/insistent call notification.
+     * Only a post that declares the call ongoing (answered) or screened, or
+     * drops both CallStyle and full-screen ringing flags, ends the ring.
      */
-    fun stillRinging(callStyle: Boolean, declaredType: Int): Boolean =
-        callStyle && declaredType != ONGOING && declaredType != SCREENING
+    fun stillRinging(
+        callStyle: Boolean,
+        declaredType: Int,
+        fullScreen: Boolean = false,
+        insistent: Boolean = false,
+        ongoing: Boolean = false,
+    ): Boolean = when {
+        declaredType == ONGOING || declaredType == SCREENING -> false
+        callStyle -> true
+        fullScreen && (insistent || ongoing) -> true
+        else -> false
+    }
 
     enum class Route { INCOMING, NOT_RINGING, NONE }
 
@@ -99,20 +138,33 @@ internal object RelayCallPolicy {
      * ringing for its key, or still deciding (waiting for the call state or
      * for a removed notification to come back).
      */
-    fun route(callType: Int, isCall: Boolean, tracked: Boolean, callStyle: Boolean, declaredType: Int): Route = when {
+    fun route(
+        callType: Int,
+        isCall: Boolean,
+        tracked: Boolean,
+        callStyle: Boolean,
+        declaredType: Int,
+        fullScreen: Boolean = false,
+        insistent: Boolean = false,
+        ongoing: Boolean = false,
+    ): Route = when {
         callType == INCOMING -> Route.INCOMING
-        // The Phone app may re-post a ringing call without its call category: the call goes on.
-        tracked && stillRinging(callStyle, declaredType) -> Route.INCOMING
+        // The Phone app or a VoIP app may re-post a ringing call without its call category: the call goes on.
+        tracked && stillRinging(callStyle, declaredType, fullScreen, insistent, ongoing) -> Route.INCOMING
         // A call notification that no longer rings: answered or ended. Other notifications never end a call.
         isCall || tracked -> Route.NOT_RINGING
         else -> Route.NONE
     }
 
     /**
-     * Phone calls arrive from the phone app, which people rarely turn on under
-     * Apps, so it is accepted whenever incoming calls are on. Calls in other
-     * apps (WhatsApp, Signal, ...) follow that app's selection.
+     * Phone (SIM) calls are always accepted whenever incoming calls are on.
+     * App calls (WhatsApp, Signal, Telegram, …) are accepted whenever
+     * [appCalls] is enabled—even if that app is muted for regular messages.
      */
-    fun accepts(packageName: String, selected: Set<String>, phoneApp: Boolean): Boolean =
-        phoneApp || packageName in selected
+    fun accepts(
+        packageName: String,
+        selected: Set<String>,
+        phoneApp: Boolean,
+        appCalls: Boolean = true,
+    ): Boolean = phoneApp || appCalls
 }

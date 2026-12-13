@@ -903,6 +903,14 @@ class DemoController extends ChangeNotifier {
     rules: {'callAlertsEnabled': enabled},
   );
 
+  /// Calls from calling apps (WhatsApp, Signal, Telegram, …), even when
+  /// regular messages from those apps are muted.
+  Future<void> setAppCallsEnabled(bool enabled) => _save(
+    'setAppCallsEnabled',
+    {'enabled': enabled},
+    rules: {'callAppCalls': enabled},
+  );
+
   /// Opens the phone's contact picker; returns the added caller's name, or
   /// null if nothing was picked.
   Future<String?> pickCaller() async {
@@ -1483,6 +1491,7 @@ class DemoController extends ChangeNotifier {
     'calls': {
       'supported': settings.callAlertsSupported,
       'enabled': settings.callAlertsEnabled,
+      'appCalls': settings.callAppCalls,
       'ring': settings.callRing,
       'preset': settings.callPreset.id,
       // Only the count: names and numbers of callers stay on the phone.

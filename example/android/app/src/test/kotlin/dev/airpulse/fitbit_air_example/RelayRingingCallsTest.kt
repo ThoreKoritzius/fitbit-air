@@ -30,11 +30,16 @@ class RelayRingingCallsTest {
         assertEquals(RelayPreset.CURRENT, queuedCall.match.preset)
     }
 
-    @Test fun `phone calls buzz without selecting the phone app and app calls follow the selection`() {
+    @Test fun `phone calls always buzz and app calls follow the appCalls toggle regardless of message selection`() {
         val selected = setOf("com.whatsapp")
-        assertTrue(RelayCallPolicy.accepts("com.google.android.dialer", selected, phoneApp = true))
-        assertTrue(RelayCallPolicy.accepts("com.whatsapp", selected, phoneApp = false))
-        assertFalse(RelayCallPolicy.accepts("org.thoughtcrime.securesms", selected, phoneApp = false))
+        assertTrue(RelayCallPolicy.accepts("com.google.android.dialer", selected, phoneApp = true, appCalls = false))
+        assertTrue(RelayCallPolicy.accepts("com.google.android.dialer", selected, phoneApp = true, appCalls = true))
+        // App calls buzz even when the app is muted for regular messages.
+        assertTrue(RelayCallPolicy.accepts("org.thoughtcrime.securesms", selected, phoneApp = false, appCalls = true))
+        assertTrue(RelayCallPolicy.accepts("com.whatsapp", selected, phoneApp = false, appCalls = true))
+        // Turning app calls off blocks VoIP apps even if selected for messages.
+        assertFalse(RelayCallPolicy.accepts("com.whatsapp", selected, phoneApp = false, appCalls = false))
+        assertFalse(RelayCallPolicy.accepts("org.thoughtcrime.securesms", selected, phoneApp = false, appCalls = false))
     }
 
 
@@ -53,26 +58,76 @@ class RelayRingingCallsTest {
     }
 
     @Test fun `posts route to ringing, ending or nothing`() {
-        val route = RelayCallPolicy::route
-        assertEquals(RelayCallPolicy.Route.INCOMING, route(1, true, false, true, 1))
+        assertEquals(RelayCallPolicy.Route.INCOMING, RelayCallPolicy.route(1, true, false, true, 1))
         // Category dropped while the relay still tracks the key: the call goes on.
-        assertEquals(RelayCallPolicy.Route.INCOMING, route(0, false, true, true, 1))
-        assertEquals(RelayCallPolicy.Route.NONE, route(0, false, false, true, 1))
-        assertEquals(RelayCallPolicy.Route.NOT_RINGING, route(2, true, true, true, 2))
-        assertEquals(RelayCallPolicy.Route.NOT_RINGING, route(0, false, true, false, 0))
-        assertEquals(RelayCallPolicy.Route.NONE, route(0, false, false, false, 0))
+        assertEquals(RelayCallPolicy.Route.INCOMING, RelayCallPolicy.route(0, false, true, true, 1))
+        assertEquals(RelayCallPolicy.Route.NONE, RelayCallPolicy.route(0, false, false, true, 1))
+        assertEquals(RelayCallPolicy.Route.NOT_RINGING, RelayCallPolicy.route(2, true, true, true, 2))
+        assertEquals(RelayCallPolicy.Route.NOT_RINGING, RelayCallPolicy.route(0, false, true, false, 0))
+        assertEquals(RelayCallPolicy.Route.NONE, RelayCallPolicy.route(0, false, false, false, 0))
+        // VoIP re-post with full-screen ongoing/insistent flags keeps ringing while tracked.
+        assertEquals(
+            RelayCallPolicy.Route.INCOMING,
+            RelayCallPolicy.route(0, false, true, false, 0, fullScreen = true, insistent = true),
+        )
     }
 
     @Test fun `a ringing call is recognised with or without CallStyle's declared type`() {
         // CallStyle apps declare the type.
         assertEquals(1, RelayCallPolicy.callType(isCall = true, summary = false, declaredType = 1, fullScreen = false))
         assertEquals(2, RelayCallPolicy.callType(isCall = true, summary = false, declaredType = 2, fullScreen = true))
+        // WhatsApp sets FLAG_GROUP_SUMMARY on its CallStyle incoming & ongoing call notifications.
+        assertEquals(
+            1,
+            RelayCallPolicy.callType(
+                isCall = true, summary = true, declaredType = 1, fullScreen = true,
+                callStyle = true, ongoing = true, hasCallActions = true,
+            ),
+        )
+        assertEquals(
+            2,
+            RelayCallPolicy.callType(
+                isCall = true, summary = true, declaredType = 2, fullScreen = false,
+                callStyle = true, ongoing = true,
+            ),
+        )
         // Google's Phone app rings without a type, but with the full-screen call screen.
         assertEquals(1, RelayCallPolicy.callType(isCall = true, summary = false, declaredType = 0, fullScreen = true))
+        // VoIP app without CATEGORY_CALL using CallStyle + answerIntent or full-screen + insistent/actions.
+        assertEquals(
+            1,
+            RelayCallPolicy.callType(
+                isCall = false, summary = false, declaredType = 0, fullScreen = false,
+                callStyle = true, hasAnswerIntent = true,
+            ),
+        )
+        assertEquals(
+            1,
+            RelayCallPolicy.callType(
+                isCall = false, summary = false, declaredType = 0, fullScreen = true, insistent = true,
+            ),
+        )
+        assertEquals(
+            1,
+            RelayCallPolicy.callType(
+                isCall = false, summary = false, declaredType = 0, fullScreen = true,
+                ongoing = true, hasCallActions = true,
+            ),
+        )
+        // Alarms with full-screen insistent alerts are never treated as calls.
+        assertEquals(
+            0,
+            RelayCallPolicy.callType(
+                isCall = false, summary = false, declaredType = 0, fullScreen = true,
+                insistent = true, isAlarm = true,
+            ),
+        )
+        // Plain group summaries (missed calls / chat summaries) without CallStyle or fullScreen are ignored.
+        assertEquals(0, RelayCallPolicy.callType(isCall = true, summary = true, declaredType = 0, fullScreen = false))
+        assertEquals(0, RelayCallPolicy.callType(isCall = false, summary = true, declaredType = 0, fullScreen = false))
         // Once answered it stays a call notification without the full-screen screen.
         assertEquals(0, RelayCallPolicy.callType(isCall = true, summary = false, declaredType = 0, fullScreen = false))
         assertEquals(0, RelayCallPolicy.callType(isCall = false, summary = false, declaredType = 0, fullScreen = true))
-        assertEquals(0, RelayCallPolicy.callType(isCall = true, summary = true, declaredType = 1, fullScreen = true))
     }
 }
 

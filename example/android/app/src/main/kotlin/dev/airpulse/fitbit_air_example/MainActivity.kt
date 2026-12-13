@@ -197,6 +197,11 @@ class MainActivity : FlutterActivity() {
                             RelayRuleStore.update(this) { it.copy(calls = it.calls.copy(enabled = enabled)) }
                             result.success(null)
                         }
+                        "setAppCallsEnabled" -> {
+                            val enabled = requireNotNull(call.argument<Boolean>("enabled"))
+                            RelayRuleStore.update(this) { it.copy(calls = it.calls.copy(appCalls = enabled)) }
+                            result.success(null)
+                        }
                         "saveCallPreset" -> {
                             val preset = RelayPreset.parse(requireNotNull(call.argument<String>("preset")))
                             val ring = call.argument<Boolean>("ring") ?: false

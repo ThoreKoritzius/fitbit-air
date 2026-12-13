@@ -238,6 +238,9 @@ void main() {
             case 'setCallAlertsEnabled':
               rules['callAlertsEnabled'] = (call.arguments as Map)['enabled'];
               return null;
+            case 'setAppCallsEnabled':
+              rules['callAppCalls'] = (call.arguments as Map)['enabled'];
+              return null;
             case 'pickCaller':
               final pick = nextPick;
               if (pick == null) return null;
@@ -1922,6 +1925,26 @@ void main() {
     final calls = (controller.report()['calls'] as Map);
     expect(calls['callerCount'], 1);
     expect(calls['onlyCallers'], isTrue);
+    expect(calls['appCalls'], isTrue);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('app calls can be toggled independently of selected apps', (
+    tester,
+  ) async {
+    access = true;
+    rules.addAll({'callAlertsSupported': true, 'callAlertsEnabled': true});
+    await mount(tester);
+    await tap(tester, 'nav-rules');
+    expect(find.text('Everyone'), findsOneWidget);
+    await tap(tester, 'call-vibration');
+    await tap(tester, 'calls-app-calls');
+    expect(calls, contains('setAppCallsEnabled'));
+    expect(rules['callAppCalls'], isFalse);
+    expect((controller.report()['calls'] as Map)['appCalls'], isFalse);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Everyone · Phone only'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 }

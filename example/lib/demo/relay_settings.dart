@@ -203,6 +203,7 @@ class RelaySettings {
     this.silenceReason,
     this.callAlertsSupported = false,
     this.callAlertsEnabled = false,
+    this.callAppCalls = true,
     this.callPreset = VibrationPreset.single,
     this.callRing = true,
     this.callOnlyCallers = false,
@@ -239,6 +240,10 @@ class RelaySettings {
 
   final bool callAlertsSupported;
   final bool callAlertsEnabled;
+
+  /// Calls from calling apps (WhatsApp, Signal, Telegram, …), even when
+  /// regular messages from those apps are muted.
+  final bool callAppCalls;
   final VibrationPreset callPreset;
 
   /// Ring until the call stops ringing (default); otherwise [callPreset] once.
@@ -305,6 +310,7 @@ class RelaySettings {
       silenceReason: map['silenceReason'] as String?,
       callAlertsSupported: map['callAlertsSupported'] == true,
       callAlertsEnabled: map['callAlertsEnabled'] == true,
+      callAppCalls: map['callAppCalls'] != false,
       callPreset: optional(map['callPreset']) ?? VibrationPreset.single,
       callRing: map['callRing'] != false,
       callOnlyCallers: map['callOnlyCallers'] == true,

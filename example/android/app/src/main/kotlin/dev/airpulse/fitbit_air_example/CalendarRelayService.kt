@@ -70,6 +70,12 @@ class CalendarRelayService : Service() {
         if (state != PhoneCallState.RINGING) repeatCallers.ended(RelayPhoneCalls.KEY)
         calls.callState(state)
     }
+    /** Audio-mode watcher (API 31+, no extra permission) to stop ringing VoIP calls promptly on answer/end. */
+    private val callAudio = RelayCallAudio(this) { reason ->
+        ringingCalls.activeKeys()
+            .filter { it != RelayPhoneCalls.KEY }
+            .forEach { key -> calls.notRinging(key, reason) }
+    }
     private var wakeLock: PowerManager.WakeLock? = null
     private var pending = 0
     private var ready = false
@@ -398,7 +404,13 @@ class CalendarRelayService : Service() {
 
     /** Starts or stops reading the phone's call state to match the Phone permission. */
     fun refreshPhoneCalls() {
-        if (ready && !stopping) phoneCalls.refresh() else phoneCalls.stop()
+        if (ready && !stopping) {
+            phoneCalls.refresh()
+            callAudio.start()
+        } else {
+            phoneCalls.stop()
+            callAudio.stop()
+        }
         calls.listening = phoneCalls.listening
     }
 
@@ -453,9 +465,9 @@ class CalendarRelayService : Service() {
         val now = System.currentTimeMillis()
         if (postedAt > now || now - postedAt >= 30_000) { RelayCallSignals.outcome(key, "stale"); return }
         val match = config.calls.match() ?: run { RelayCallSignals.outcome(key, "calls_off"); return }
-        if (!RelayCallPolicy.accepts(packageName, selectedPackages, phoneCall || isPhoneApp(packageName))) {
-            android.util.Log.i("AirRelay", "call from $packageName ignored: app not selected")
-            RelayCallSignals.outcome(key, "app_not_selected")
+        if (!RelayCallPolicy.accepts(packageName, selectedPackages, phoneCall || isPhoneApp(packageName), config.calls.appCalls)) {
+            android.util.Log.i("AirRelay", "call from $packageName ignored: app calls off")
+            RelayCallSignals.outcome(key, "app_calls_off")
             record(nextId(), packageName, postedAt, "filtered", call = true)
             return
         }
@@ -638,7 +650,7 @@ class CalendarRelayService : Service() {
         when {
             !ringingCalls.isRinging(ring) -> "call_ended"
             !config.calls.enabled || packageName == null ||
-                !RelayCallPolicy.accepts(packageName, config.selectedPackages, isPhoneApp(packageName)) ||
+                !RelayCallPolicy.accepts(packageName, config.selectedPackages, isPhoneApp(packageName), config.calls.appCalls) ||
                 !config.calls.accepts(ring.caller) -> "filtered"
             else -> null
         }
@@ -774,6 +786,7 @@ class CalendarRelayService : Service() {
         ready = false
         stopping = true
         phoneCalls.stop()
+        callAudio.stop()
         calls.clear()
         repeatCallers.clear()
         val endedAt = System.currentTimeMillis()
