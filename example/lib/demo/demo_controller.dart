@@ -401,7 +401,25 @@ class DemoController extends ChangeNotifier {
   bool relayRunning = false;
   bool relayReady = false;
   bool relayStopping = false;
-  bool changingRelay = false;
+
+  /// Whether controls should show that settings are being saved. Longer relay
+  /// work (start, stop, picking a contact) shows at once; a quick save shows
+  /// only once it takes longer than [_slowSaveAfter], so switches don't dim
+  /// and flash on every tap.
+  bool get changingRelay => _changing || _slowSave;
+  set changingRelay(bool value) => _changing = value;
+  bool _changing = false;
+  bool _slowSave = false;
+  static const _slowSaveAfter = Duration(milliseconds: 400);
+  Timer? _slowSaveTimer;
+
+  /// Saves run one after another, so quick taps can't overlap.
+  Future<void>? _saveTail;
+  int _pendingSaves = 0;
+  int _saveGeneration = 0;
+
+  /// The phone's last rules, which optimistic changes are applied to.
+  Map<String, Object?>? _rulesMap;
   RelayTransition? _requestedRelayTransition;
 
   /// Holds the button's intent until the native worker confirms its state.
@@ -625,6 +643,7 @@ class DemoController extends ChangeNotifier {
   }
 
   Future<void> _readStatus() async {
+    final generation = _saveGeneration;
     try {
       transportDiagnostics =
           await FitbitAirDiagnostics.readTransportDiagnostics();
@@ -655,12 +674,18 @@ class DemoController extends ChangeNotifier {
           Map<String, Object?>.from(signal as Map),
       ];
       relayOutcome = state['outcome'] as String? ?? 'Relay is off.';
-      final selected = state['selectedApps'] as List?;
-      if (selected != null) selectedApps = selected.cast<String>().toSet();
       pulseStyle = state['pulseStyle'] == 'double' ? 'double' : 'single';
-      settings = state['rules'] is Map
-          ? RelaySettings.fromMap(state['rules'] as Map)
-          : RelaySettings(defaultPreset: VibrationPreset.parse(pulseStyle));
+      // A save still on its way, or one made since this read began, already
+      // shows its result; this older answer would flip its switch back.
+      if (_pendingSaves == 0 && generation == _saveGeneration) {
+        final selected = state['selectedApps'] as List?;
+        if (selected != null) selectedApps = selected.cast<String>().toSet();
+        final rules = state['rules'];
+        _rulesMap = rules is Map ? Map<String, Object?>.from(rules) : null;
+        settings = rules is Map
+            ? RelaySettings.fromMap(rules)
+            : RelaySettings(defaultPreset: VibrationPreset.parse(pulseStyle));
+      }
       final conversations = Map<String, Object?>.from(
         state['conversations'] as Map? ?? const {},
       );
@@ -782,7 +807,7 @@ class DemoController extends ChangeNotifier {
   );
 
   Future<void> _saveSelectedApps(Set<String> packages) =>
-      _relayCall('selectApps', {'packages': packages.toList()});
+      _save('selectApps', {'packages': packages.toList()}, selected: packages);
 
   Future<void> setPulseStyle(String style) async {
     if (style != 'double' && style != 'single') {
@@ -796,12 +821,18 @@ class DemoController extends ChangeNotifier {
     bool enabled,
     VibrationPreset? preset, {
     int? repeatSeconds,
-  }) => _relayCall('saveAppRule', {
-    'packageName': packageName,
-    'enabled': enabled,
-    'repeatSeconds': ?repeatSeconds,
-    'preset': preset?.id,
-  });
+  }) => _save(
+    'saveAppRule',
+    {
+      'packageName': packageName,
+      'enabled': enabled,
+      'repeatSeconds': ?repeatSeconds,
+      'preset': preset?.id,
+    },
+    selected: enabled
+        ? {...selectedApps, packageName}
+        : selectedApps.difference({packageName}),
+  );
 
   /// Adds a found chat, or changes a saved chat's vibration. Applies while the relay runs.
   Future<void> saveChat(String id, VibrationPreset? preset) =>
@@ -809,11 +840,15 @@ class DemoController extends ChangeNotifier {
   Future<void> removeChat(String id) => _relayCall('removeChat', {'id': id});
 
   /// In [packageName], only saved chats buzz when [enabled].
-  Future<void> setOnlySavedChats(String packageName, bool enabled) =>
-      _relayCall('setOnlySavedChats', {
-        'packageName': packageName,
-        'enabled': enabled,
-      });
+  Future<void> setOnlySavedChats(String packageName, bool enabled) => _save(
+    'setOnlySavedChats',
+    {'packageName': packageName, 'enabled': enabled},
+    rules: {
+      'onlySavedChats': enabled
+          ? {...settings.onlySavedChats, packageName}.toList()
+          : settings.onlySavedChats.difference({packageName}).toList(),
+    },
+  );
 
   /// The app's name on this phone, or a known chat app's name.
   String appLabel(String packageName) =>
@@ -827,20 +862,30 @@ class DemoController extends ChangeNotifier {
   /// Lists chats from current chat notifications and listens for new ones for ten minutes.
   Future<void> findChats(bool listen) =>
       _relayCall('captureConversations', {'enabled': listen});
-  Future<void> saveDefaultPreset(VibrationPreset preset) =>
-      _relayCall('saveDefaultPreset', {'preset': preset.id});
+  Future<void> saveDefaultPreset(VibrationPreset preset) => _save(
+    'saveDefaultPreset',
+    {'preset': preset.id},
+    rules: {'defaultPreset': preset.id},
+  );
   Future<void> setPause(int minutes) =>
       _relayCall('setPause', {'minutes': minutes});
-  Future<void> saveQuietHours(bool enabled, int start, int end) => _relayCall(
+  Future<void> saveQuietHours(bool enabled, int start, int end) => _save(
     'saveQuietHours',
     {'enabled': enabled, 'startMinute': start, 'endMinute': end},
+    rules: {'quietEnabled': enabled, 'startMinute': start, 'endMinute': end},
   );
 
-  Future<void> setOnlyWhileAsleep(bool enabled) =>
-      _relayCall('setOnlyWhileAsleep', {'enabled': enabled});
+  Future<void> setOnlyWhileAsleep(bool enabled) => _save(
+    'setOnlyWhileAsleep',
+    {'enabled': enabled},
+    rules: {'onlyWhileAsleep': enabled},
+  );
 
-  Future<void> setCallAlertsEnabled(bool enabled) =>
-      _relayCall('setCallAlertsEnabled', {'enabled': enabled});
+  Future<void> setCallAlertsEnabled(bool enabled) => _save(
+    'setCallAlertsEnabled',
+    {'enabled': enabled},
+    rules: {'callAlertsEnabled': enabled},
+  );
 
   /// Opens the phone's contact picker; returns the added caller's name, or
   /// null if nothing was picked.
@@ -873,12 +918,18 @@ class DemoController extends ChangeNotifier {
 
   /// Which calls still ring during quiet hours and pauses: picked [callers],
   /// and anyone calling again within 15 minutes ([repeat]). Null keeps one as is.
-  Future<void> setUrgentCalls({bool? callers, bool? repeat}) =>
-      _relayCall('setUrgentCalls', {'callers': ?callers, 'repeat': ?repeat});
+  Future<void> setUrgentCalls({bool? callers, bool? repeat}) => _save(
+    'setUrgentCalls',
+    {'callers': ?callers, 'repeat': ?repeat},
+    rules: {'callUrgentCallers': ?callers, 'callRepeatCallers': ?repeat},
+  );
 
   /// Only picked callers ring when [enabled].
-  Future<void> setOnlyCallers(bool enabled) =>
-      _relayCall('setOnlyCallers', {'enabled': enabled});
+  Future<void> setOnlyCallers(bool enabled) => _save(
+    'setOnlyCallers',
+    {'enabled': enabled},
+    rules: {'callOnlyCallers': enabled},
+  );
 
   /// [ring] pulses until the call stops ringing; otherwise [preset] plays once.
   Future<void> saveCallPreset(VibrationPreset preset, {bool ring = false}) =>
@@ -889,12 +940,21 @@ class DemoController extends ChangeNotifier {
     VibrationPreset? urgent,
     VibrationPreset? negative,
     VibrationPreset? neutral,
-  }) => _relayCall('saveToneRules', {
-    'enabled': enabled,
-    'urgent': urgent?.id,
-    'negative': negative?.id,
-    'neutral': neutral?.id,
-  });
+  }) => _save(
+    'saveToneRules',
+    {
+      'enabled': enabled,
+      'urgent': urgent?.id,
+      'negative': negative?.id,
+      'neutral': neutral?.id,
+    },
+    rules: {
+      'toneEnabled': enabled,
+      'toneUrgent': urgent?.id,
+      'toneNegative': negative?.id,
+      'toneNeutral': neutral?.id,
+    },
+  );
 
   /// Replaces all keyword rules; order decides which rule wins.
   Future<void> saveKeywordRules(List<KeywordRule> rules) =>
@@ -1021,18 +1081,63 @@ class DemoController extends ChangeNotifier {
     _changed();
   }
 
-  Future<void> _relayCall(String method, [Object? arguments]) async {
-    changingRelay = true;
+  /// Saves on the phone, in order. [selected] and [rules] show the expected
+  /// result straight away; the phone's answer replaces them, so a failed save
+  /// is undone.
+  Future<void> _relayCall(String method, [Object? arguments]) =>
+      _save(method, arguments);
+
+  Future<void> _save(
+    String method,
+    Object? arguments, {
+    Set<String>? selected,
+    Map<String, Object?>? rules,
+  }) {
+    _pendingSaves++;
+    _saveGeneration++;
     setupError = null;
+    if (selected != null) selectedApps = selected;
+    final known = _rulesMap;
+    if (rules != null && known != null) {
+      _rulesMap = {...known, ...rules};
+      settings = RelaySettings.fromMap(_rulesMap!);
+    }
+    _slowSaveTimer ??= Timer(_slowSaveAfter, () {
+      _slowSave = true;
+      _changed();
+    });
     _changed();
+    // Starts at once when nothing is queued; otherwise after the earlier save.
+    final previous = _saveTail;
+    final result = previous == null
+        ? _send(method, arguments)
+        : previous.then((_) => _send(method, arguments));
+    final tail = result.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    _saveTail = tail;
+    tail.whenComplete(() {
+      if (identical(_saveTail, tail)) _saveTail = null;
+    });
+    return result;
+  }
+
+  Future<void> _send(String method, Object? arguments) async {
     try {
       await channel.invokeMethod<void>(method, arguments);
-      await refresh(force: true);
     } on PlatformException catch (error) {
       setupError = recoveryHint(error.code);
       rethrow;
     } finally {
-      changingRelay = false;
+      _pendingSaves--;
+      if (_pendingSaves == 0) {
+        _slowSaveTimer?.cancel();
+        _slowSaveTimer = null;
+        _slowSave = false;
+      }
+      // Also after a failure, so an optimistic change is undone.
+      await refresh(force: true);
       _changed();
     }
   }

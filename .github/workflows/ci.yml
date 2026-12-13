@@ -56,10 +56,15 @@ jobs:
             target: google_apis
             page_size: 4096
             test: loopStartsAndHandlesMessages
+            ram: 3072M
           - api: 35
             target: google_apis_ps16k
             page_size: 16384
             test: loopStartsAndHandlesMessagesWithHighNumberedDescriptors
+            # 3 GB ran out right after boot on the 16 KB-page image: the low-memory killer
+            # killed Air Relay even in the foreground, failing the launch check below.
+            # (API 24 hangs while booting with 4 GB, so it keeps 3 GB.)
+            ram: 4096M
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -79,7 +84,7 @@ jobs:
           api-level: ${{ matrix.api }}
           target: ${{ matrix.target }}
           arch: x86_64
-          ram-size: 3072M
+          ram-size: ${{ matrix.ram }}
           disk-size: 2048M
           script: |
             adb install --no-streaming release/app-release.apk
@@ -87,4 +92,5 @@ jobs:
             adb install --no-streaming -t tests/*-androidTest.apk
             adb shell am instrument -w -e expectedPageSize ${{ matrix.page_size }} -e class 'dev.airpulse.fitbit_air.GoldenGateDescriptorTest#${{ matrix.test }}' dev.airpulse.fitbit_air.core.test/androidx.test.runner.AndroidJUnitRunner | tee result.txt
             grep -F 'OK (1 test)' result.txt
-            adb shell dumpsys activity activities | grep -E '(mResumedActivity|topResumedActivity).*dev.airpulse.airrelay'
+            # One line: the emulator runner runs each line on its own. On failure, show what is in front instead.
+            adb shell dumpsys activity activities | grep -E '(mResumedActivity|topResumedActivity).*dev.airpulse.airrelay' || { echo '--- in front instead'; adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity|mFocusedApp'; echo '--- crashes'; adb logcat -d -b crash; echo '--- activity log'; adb logcat -d | grep -E 'AndroidRuntime|airrelay|ActivityTaskManager|ActivityManager: (Start proc|Killing|Force)|ANR in' | tail -120; exit 1; }
