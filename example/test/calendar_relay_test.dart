@@ -818,12 +818,12 @@ void main() {
       bool tappable() => tester.widget<Switch>(toggle).onChanged != null;
       final initialRect = tester.getRect(toggle);
       expect(value(), isFalse);
-      expect(find.text('Notifications off'), findsOneWidget);
+      expect(find.text('Relay off'), findsOneWidget);
       await tester.tap(toggle);
       await tester.pump();
       expect(find.byKey(const ValueKey('relay-toggle-progress')), findsNothing);
       await tester.pump(const Duration(milliseconds: 150));
-      expect(find.text('Notifications off'), findsOneWidget);
+      expect(find.text('Relay off'), findsOneWidget);
       expect(find.text('Starting…'), findsOneWidget);
       expect(tappable(), isFalse);
       expect(value(), isFalse);
@@ -837,13 +837,13 @@ void main() {
       await tester.pump(const Duration(milliseconds: 150));
       expect(controller.changingRelay, isFalse);
       expect(controller.relayTransition, RelayTransition.starting);
-      expect(find.text('Notifications off'), findsOneWidget);
+      expect(find.text('Relay off'), findsOneWidget);
       expect(find.text('Starting…'), findsOneWidget);
       expect(calls.where((call) => call == 'start'), hasLength(1));
       readyOverride = true;
       await controller.refresh();
       await tester.pumpAndSettle();
-      expect(find.text('Notifications on'), findsOneWidget);
+      expect(find.text('Relay on'), findsOneWidget);
       expect(find.byKey(const ValueKey('relay-toggle-progress')), findsNothing);
       expect(tester.getRect(toggle), initialRect);
       expect(value(), isTrue);
@@ -852,7 +852,7 @@ void main() {
       await tester.pump();
       expect(find.byKey(const ValueKey('relay-toggle-progress')), findsNothing);
       await tester.pump(const Duration(milliseconds: 150));
-      expect(find.text('Notifications on'), findsOneWidget);
+      expect(find.text('Relay on'), findsOneWidget);
       expect(find.text('Stopping…'), findsOneWidget);
       expect(value(), isTrue);
       expect(tester.getRect(toggle), initialRect);
@@ -862,7 +862,7 @@ void main() {
       readyOverride = false;
       await controller.refresh();
       await tester.pumpAndSettle();
-      expect(find.text('Notifications off'), findsOneWidget);
+      expect(find.text('Relay off'), findsOneWidget);
       expect(tester.getRect(toggle), initialRect);
       expect(value(), isFalse);
       expect(calls.where((call) => call == 'stop'), hasLength(1));
@@ -893,7 +893,7 @@ void main() {
       await tester.tap(toggle);
       tapAcknowledgement!.complete();
       await tester.pumpAndSettle();
-      expect(find.text('Notifications on'), findsOneWidget);
+      expect(find.text('Relay on'), findsOneWidget);
       expect(calls.where((c) => c == 'start'), hasLength(1));
       expect(find.text('Finishing your test first…'), findsNothing);
       expect(find.byKey(const ValueKey('error-bar')), findsNothing);
@@ -907,7 +907,7 @@ void main() {
     failStart = true;
     await mount(tester);
     await tap(tester, 'relay-toggle');
-    expect(find.text('Notifications off'), findsOneWidget);
+    expect(find.text('Relay off'), findsOneWidget);
     expect(controller.relayTransition, isNull);
     expect(
       tester
