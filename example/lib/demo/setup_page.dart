@@ -1,10 +1,13 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:fitbit_air/fitbit_air.dart';
+
 import 'app_icon.dart';
 import 'app_selection_buttons.dart';
 import 'app_theme.dart';
+import 'calls_page.dart';
 import 'demo_controller.dart';
 import 'relay_settings.dart';
 
@@ -91,6 +94,25 @@ class _RelaySetupPageState extends State<RelaySetupPage> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) run(state.checkPaired);
       });
+    }
+  }
+
+  /// For switches: saves without blocking the page or showing a spinner, so
+  /// toggling doesn't flash the controls. Errors still show.
+  Future<void> quick(Future<void> Function() action) async {
+    setState(() => error = null);
+    try {
+      await action();
+    } catch (failure) {
+      if (mounted) {
+        setState(
+          () => error = switch (failure) {
+            PlatformException e => DemoController.recoveryHint(e.code),
+            FitbitAirException e => DemoController.recoveryHint(e.code),
+            _ => 'Could not save. Try again.',
+          },
+        );
+      }
     }
   }
 
@@ -508,7 +530,7 @@ class _RelaySetupPageState extends State<RelaySetupPage> {
       value: state.selectedApps.contains(app['packageName']),
       onChanged: blocked
           ? null
-          : (value) => run(
+          : (value) => quick(
               () => state.saveAppRule(
                 app['packageName']! as String,
                 value,
@@ -517,18 +539,62 @@ class _RelaySetupPageState extends State<RelaySetupPage> {
             ),
     );
     final count = state.selectedInstalledAppCount;
+    final suggestedIds = [
+      for (final app in suggested) app['packageName']! as String,
+    ];
+    final allSuggested = suggestedIds.every(state.selectedApps.contains);
+    final calls = state.settings.callAlertsEnabled;
     return _Page(
       body: [
         const _Hero(Icons.apps),
         const _Heading(
-          'Choose your apps',
-          'Only these apps will buzz your Air. You can change this anytime in Rules.',
+          'What should buzz your Air?',
+          'Only what you turn on here buzzes. You can change it anytime in Rules.',
         ),
         const SizedBox(height: 24),
-        if (suggested.isNotEmpty) ...[
-          const _Label('Suggested'),
+        if (state.settings.callAlertsSupported) ...[
+          const _Label('Calls'),
           Card(
-            child: Column(children: [for (final app in suggested) tile(app)]),
+            child: SwitchListTile(
+              key: const ValueKey('setup-calls'),
+              secondary: const Icon(Icons.call_outlined),
+              title: const Text('Phone calls'),
+              subtitle: const Text('Ring while your phone rings'),
+              value: calls,
+              onChanged: blocked
+                  ? null
+                  : (value) => quick(() => setCallsEnabled(state, value)),
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
+        if (suggested.isNotEmpty) ...[
+          const _Label('Suggested apps'),
+          Card(
+            child: Column(
+              children: [
+                SwitchListTile(
+                  key: const ValueKey('setup-all-suggested'),
+                  title: Text(
+                    'All suggested apps',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: Text(
+                    allSuggested
+                        ? 'All ${suggestedIds.length} on'
+                        : 'Turn on all ${suggestedIds.length} at once',
+                  ),
+                  value: allSuggested,
+                  onChanged: blocked
+                      ? null
+                      : (value) => quick(
+                          () => state.setAppsSelected(suggestedIds, value),
+                        ),
+                ),
+                const Divider(height: 1, indent: 16, endIndent: 16),
+                for (final app in suggested) tile(app),
+              ],
+            ),
           ),
           const SizedBox(height: 16),
         ],
@@ -552,7 +618,8 @@ class _RelaySetupPageState extends State<RelaySetupPage> {
           AppSelectionButtons(
             controller: state,
             blocked: blocked,
-            perform: (action) => run(action),
+            perform: (action) => quick(action),
+            visible: [for (final app in others) app['packageName']! as String],
           ),
           if (others.isEmpty)
             const Padding(
@@ -571,7 +638,7 @@ class _RelaySetupPageState extends State<RelaySetupPage> {
       ],
       hint: count == 0
           ? 'Pick at least one app'
-          : '${count == 1 ? '1 app' : '$count apps'} will buzz your Air',
+          : '${count == 1 ? '1 app' : '$count apps'}${calls ? ' and calls' : ''} will buzz your Air',
       primary: 'Continue',
       primaryKey: 'setup-next',
       onPrimary: count == 0 ? null : () => go(SetupStep.ready),
@@ -597,7 +664,9 @@ class _RelaySetupPageState extends State<RelaySetupPage> {
         const _Hero(Icons.check, done: true),
         _Heading(
           'You’re all set',
-          'Your Air will buzz for $apps. Change apps, chats and vibrations anytime in Rules.',
+          state.settings.callAlertsEnabled
+              ? 'Your Air will buzz for $apps, and ring for calls.'
+              : 'Your Air will buzz for $apps.',
         ),
         const SizedBox(height: 24),
         Card(
@@ -673,6 +742,8 @@ class _RelaySetupPageState extends State<RelaySetupPage> {
             ),
           ),
         ),
+        const SizedBox(height: 16),
+        const _MoreInRules(),
         const SizedBox(height: 16),
         Text(
           'Buzzes usually arrive a few seconds after a notification, while your Air is near your phone.',
@@ -849,6 +920,52 @@ class _Label extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// A few things Rules can do, so the simple setup doesn't hide them.
+class _MoreInRules extends StatelessWidget {
+  const _MoreInRules();
+
+  static const _ideas = [
+    (
+      Icons.forum_outlined,
+      'Only certain people',
+      'Buzz just for the chats you save',
+    ),
+    (
+      Icons.label_important_outline,
+      'Keywords',
+      'Make “urgent” buzz twice, or keep a word quiet',
+    ),
+    (Icons.bedtime_outlined, 'Quiet hours', 'No buzzing while you sleep'),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    return Card(
+      key: const ValueKey('setup-more-in-rules'),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Make it yours in Rules', style: theme.textTheme.titleMedium),
+            const SizedBox(height: 4),
+            for (final (icon, title, detail) in _ideas)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                leading: Icon(icon, color: theme.colorScheme.primary),
+                title: Text(title),
+                subtitle: Text(detail, style: TextStyle(color: muted)),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 enum _State { done, todo, busy, problem, optional }
