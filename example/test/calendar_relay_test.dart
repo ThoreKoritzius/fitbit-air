@@ -594,7 +594,7 @@ void main() {
       await tap(tester, 'setup-next');
       await tap(tester, 'setup-next');
       expect(find.text('What should buzz your Air?'), findsOneWidget);
-      expect(find.text('Pick at least one app'), findsOneWidget);
+      expect(find.text('Turn on calls or an app'), findsOneWidget);
 
       await tap(tester, 'setup-all-suggested');
       // Suggested apps only; other apps stay off.
@@ -752,6 +752,32 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  testWidgets('setup can finish with calls alone and start the relay', (
+    tester,
+  ) async {
+    setupCompleted = false;
+    access = true;
+    selected = [];
+    rules['callAlertsSupported'] = true;
+    await mount(tester);
+    await tap(tester, 'setup-get-started');
+    await tap(tester, 'setup-next');
+    await tap(tester, 'setup-next');
+    FilledButton next() =>
+        tester.widget<FilledButton>(find.byKey(const ValueKey('setup-next')));
+    expect(next().onPressed, isNull);
+    await tap(tester, 'setup-calls');
+    expect(selected, isEmpty);
+    expect(find.text('Calls will ring your Air'), findsOneWidget);
+    expect(next().onPressed, isNotNull);
+    await tap(tester, 'setup-next');
+    expect(find.text('Your Air will ring for calls.'), findsOneWidget);
+    await tap(tester, 'setup-start-relay');
+    expect(setupCompleted, isTrue);
+    expect(calls.where((call) => call == 'start'), hasLength(1));
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('setup requires a selected app that is actually installed', (
     tester,

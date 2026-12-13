@@ -1046,7 +1046,7 @@ class DemoController extends ChangeNotifier {
       paired == true &&
       access &&
       listenerConnected &&
-      selectedInstalledAppCount > 0;
+      buzzesSomething;
 
   Future<void> rememberSetupStep(int value) async {
     setupStep = value.clamp(0, 4);

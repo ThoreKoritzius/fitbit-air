@@ -637,11 +637,11 @@ class _RelaySetupPageState extends State<RelaySetupPage> {
         ],
       ],
       hint: count == 0
-          ? 'Pick at least one app'
+          ? (calls ? 'Calls will ring your Air' : 'Turn on calls or an app')
           : '${count == 1 ? '1 app' : '$count apps'}${calls ? ' and calls' : ''} will buzz your Air',
       primary: 'Continue',
       primaryKey: 'setup-next',
-      onPrimary: count == 0 ? null : () => go(SetupStep.ready),
+      onPrimary: state.buzzesSomething ? () => go(SetupStep.ready) : null,
     );
   }
 
@@ -664,7 +664,9 @@ class _RelaySetupPageState extends State<RelaySetupPage> {
         const _Hero(Icons.check, done: true),
         _Heading(
           'You’re all set',
-          state.settings.callAlertsEnabled
+          names.isEmpty && state.settings.callAlertsEnabled
+              ? 'Your Air will ring for calls.'
+              : state.settings.callAlertsEnabled
               ? 'Your Air will buzz for $apps, and ring for calls.'
               : 'Your Air will buzz for $apps.',
         ),
