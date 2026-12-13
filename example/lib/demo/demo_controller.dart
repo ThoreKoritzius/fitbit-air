@@ -797,14 +797,17 @@ class DemoController extends ChangeNotifier {
     await _saveSelectedApps(packages);
   }
 
-  Future<void> selectAllApps(bool selected) => _saveSelectedApps(
-    selected
-        ? {
-            ...selectedApps,
-            for (final app in apps) app['packageName']! as String,
-          }
-        : <String>{},
-  );
+  Future<void> selectAllApps(bool selected) => setAppsSelected([
+    for (final app in apps) app['packageName']! as String,
+  ], selected);
+
+  /// Turns [packages] on or off and leaves every other app as it is.
+  Future<void> setAppsSelected(Iterable<String> packages, bool selected) =>
+      _saveSelectedApps(
+        selected
+            ? {...selectedApps, ...packages}
+            : selectedApps.difference(packages.toSet()),
+      );
 
   Future<void> _saveSelectedApps(Set<String> packages) =>
       _save('selectApps', {'packages': packages.toList()}, selected: packages);
@@ -1148,7 +1151,7 @@ class DemoController extends ChangeNotifier {
       paired == true &&
       access &&
       listenerConnected &&
-      selectedInstalledAppCount > 0;
+      buzzesSomething;
 
   Future<void> rememberSetupStep(int value) async {
     setupStep = value.clamp(0, 4);
