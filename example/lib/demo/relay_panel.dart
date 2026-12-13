@@ -9,6 +9,7 @@ import 'relay_switch.dart';
 import 'air_status_strip.dart';
 import 'finder_page.dart';
 import 'home_activity.dart';
+import 'modes.dart';
 import 'setup_page.dart';
 import 'status_style.dart';
 
@@ -273,6 +274,17 @@ class RelayPanel extends StatelessWidget {
         if (issues.isNotEmpty) ...[
           const SizedBox(height: 10),
           _IssueCard(issues: issues),
+        ],
+        if (!needsSetup && hasModes(state.settings)) ...[
+          const SizedBox(height: 10),
+          _RowButton(
+            key: const ValueKey('home-mode'),
+            icon: modeIcon(state.settings.activeMode?.icon ?? 'home'),
+            label: state.settings.activeMode?.name ?? 'Mode',
+            hint: 'Switch mode',
+            onPressed: () =>
+                showModeSheet(context, state, perform, openRules: openRules),
+          ),
         ],
         if (!needsSetup) ...[
           const SizedBox(height: 10),

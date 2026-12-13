@@ -5,6 +5,7 @@ import 'chats_page.dart';
 import 'demo_controller.dart';
 import 'keywords_page.dart';
 import 'message_tone_page.dart';
+import 'modes.dart';
 import 'quiet_hours_page.dart';
 import 'settings_section.dart';
 import 'vibration_editor.dart';
@@ -21,6 +22,13 @@ class RulesPanel extends StatelessWidget {
   final DemoController controller;
   final ScrollController? scrollController;
   final void Function(Future<void> Function()) perform;
+
+  /// After creating a mode: the top of Rules, where the new mode's card and
+  /// its apps are, whichever row the user had scrolled to.
+  void _showTop() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    final scroll = scrollController;
+    if (scroll != null && scroll.hasClients) scroll.jumpTo(0);
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -47,6 +55,25 @@ class RulesPanel extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 24),
+        if (hasModes(settings) && settings.activeMode != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 24),
+            child: Card(
+              color: theme.colorScheme.secondaryContainer,
+              child: ListTile(
+                key: const ValueKey('rules-mode'),
+                leading: Icon(modeIcon(settings.activeMode!.icon)),
+                title: Text(
+                  settings.activeMode!.name,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: const Text('Editing this mode'),
+                trailing: const Icon(Icons.unfold_more),
+                onTap: () =>
+                    showModeSheet(context, state, perform, openRules: _showTop),
+              ),
+            ),
+          ),
         SettingsSection(
           title: 'What buzzes',
           children: [
@@ -103,7 +130,9 @@ class RulesPanel extends StatelessWidget {
           ],
         ),
         SettingsSection(
-          title: 'When it stays quiet',
+          title: hasModes(settings)
+              ? 'Shared across all modes'
+              : 'When it stays quiet',
           children: [
             ListTile(
               key: const ValueKey('quiet-hours'),
@@ -130,6 +159,24 @@ class RulesPanel extends StatelessWidget {
             ),
           ],
         ),
+        // With two or more modes, the card at the top and its switcher manage them.
+        if (!hasModes(settings))
+          SettingsSection(
+            title: 'Modes',
+            children: [
+              ListTile(
+                key: const ValueKey('modes-row'),
+                leading: const Icon(Icons.layers_outlined),
+                title: const Text('Modes'),
+                subtitle: const RowSummary(
+                  'Keep other rules, like “Only family”, to switch to',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () =>
+                    openModesPage(context, state, perform, openRules: _showTop),
+              ),
+            ],
+          ),
         Card(
           child: ExpansionTile(
             key: const ValueKey('rules-order'),

@@ -480,6 +480,16 @@ class _DemoPageState extends State<DemoPage> with WidgetsBindingObserver {
   final _deviceScrollController = ScrollController();
   final _homeScrollController = ScrollController();
   final _rulesScrollController = ScrollController();
+
+  /// Rules from Home (a fix, or a new mode): at the top, where apps and the
+  /// mode that's on are.
+  void _openRulesAtTop() {
+    setState(() => _destination = 3);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_rulesScrollController.hasClients) _rulesScrollController.jumpTo(0);
+    });
+  }
+
   final _captureClock = Stopwatch();
   Timer? _captureTimer;
   int _captureSeconds = 0;
@@ -1297,7 +1307,7 @@ class _DemoPageState extends State<DemoPage> with WidgetsBindingObserver {
                               scrollController: _homeScrollController,
                               perform: (action) => _ui(action),
                               exportReport: _copyReport,
-                              openRules: () => setState(() => _destination = 3),
+                              openRules: _openRulesAtTop,
                             )
                           : _destination == 3
                           ? RulesPanel(

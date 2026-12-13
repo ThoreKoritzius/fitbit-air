@@ -493,17 +493,21 @@ class DemoController extends ChangeNotifier {
 
   /// What can buzz, for Home's status card, in one line: "For WhatsApp and
   /// calls", "For WhatsApp, Gmail and calls", "For 4 apps", "For calls".
-  String get whatBuzzesSummary {
+  String get whatBuzzesSummary =>
+      whatBuzzes(selectedApps, calls: settings.callAlertsEnabled);
+
+  /// The same line for any set of apps, such as another mode's.
+  String whatBuzzes(Set<String> selected, {required bool calls}) {
     final names = [
       for (final app in apps)
-        if (selectedApps.contains(app['packageName'])) app['label']! as String,
+        if (selected.contains(app['packageName'])) app['label']! as String,
     ];
-    final count = apps.isEmpty ? selectedApps.length : names.length;
+    final count = apps.isEmpty ? selected.length : names.length;
     final parts = [
       if (count > 0 && count <= 2 && names.length == count) ...names,
       if (count > 2 || (count > 0 && names.length != count))
         '$count ${count == 1 ? 'app' : 'apps'}',
-      if (settings.callAlertsEnabled) 'calls',
+      if (calls) 'calls',
     ];
     return switch (parts.length) {
       0 => 'Nothing chosen yet',
@@ -865,6 +869,15 @@ class DemoController extends ChangeNotifier {
   /// Lists chats from current chat notifications and listens for new ones for ten minutes.
   Future<void> findChats(bool listen) =>
       _relayCall('captureConversations', {'enabled': listen});
+
+  /// A copy of the active mode under [name], switched on.
+  Future<void> createMode(String name, String icon) =>
+      _relayCall('createMode', {'name': name.trim(), 'icon': icon});
+  Future<void> switchMode(String id) => _relayCall('switchMode', {'id': id});
+  Future<void> editMode(String id, String name, String icon) =>
+      _relayCall('editMode', {'id': id, 'name': name.trim(), 'icon': icon});
+  Future<void> deleteMode(String id) => _relayCall('deleteMode', {'id': id});
+
   Future<void> saveDefaultPreset(VibrationPreset preset) => _save(
     'saveDefaultPreset',
     {'preset': preset.id},
@@ -1481,6 +1494,11 @@ class DemoController extends ChangeNotifier {
       'recentSignals': callSignals,
     },
     'settings': {
+      // Only how many and which position: mode names can name people.
+      'modeCount': settings.modes.length,
+      'activeModeIndex': settings.modes.indexWhere(
+        (mode) => mode.id == settings.activeModeId,
+      ),
       'defaultPreset': settings.defaultPreset.id,
       'appRuleCount': settings.apps.length,
       'chatOverrideCount': settings.chats.where((c) => c.preset != null).length,

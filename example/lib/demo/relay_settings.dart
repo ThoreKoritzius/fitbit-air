@@ -122,8 +122,75 @@ class KeywordRule {
   Map<String, Object?> toMap() => {'words': words, 'preset': preset.id};
 }
 
+/// A named set of rules, such as "Only family". Names stay on this phone.
+class RelayMode {
+  const RelayMode({
+    required this.id,
+    required this.name,
+    this.icon = 'home',
+    this.selectedApps = const {},
+    this.calls = false,
+    this.onlySavedApps = const {},
+    this.savedChats = 0,
+    this.onlyCallers = false,
+    this.callers = 0,
+  });
+  final String id;
+  final String name;
+
+  /// What this mode lets buzz, for its summary.
+  final Set<String> selectedApps;
+  final bool calls;
+
+  /// Selected apps where only saved chats buzz, and how many chats those are.
+  final Set<String> onlySavedApps;
+  final int savedChats;
+
+  /// Only [callers] picked people ring.
+  final bool onlyCallers;
+  final int callers;
+
+  /// One of [RelayModeLimits.icons]; anything else is drawn as `home`.
+  final String icon;
+
+  factory RelayMode.fromMap(Map map) => RelayMode(
+    id: map['id'] as String,
+    name: map['name'] as String? ?? 'Mode',
+    icon: map['icon'] as String? ?? 'home',
+    selectedApps: {
+      for (final pkg in map['selectedApps'] as List? ?? const []) '$pkg',
+    },
+    calls: map['calls'] == true,
+    onlySavedApps: {
+      for (final pkg in map['onlySavedApps'] as List? ?? const []) '$pkg',
+    },
+    savedChats: map['savedChats'] as int? ?? 0,
+    onlyCallers: map['onlyCallers'] == true,
+    callers: map['callers'] as int? ?? 0,
+  );
+}
+
+/// Limits enforced by the phone as well.
+abstract final class RelayModeLimits {
+  static const maxModes = 8, maxName = 32;
+  static const icons = [
+    'home',
+    'work',
+    'people',
+    'person',
+    'bedtime',
+    'fitness',
+    'car',
+    'mail',
+    'star',
+    'focus',
+  ];
+}
+
 class RelaySettings {
   const RelaySettings({
+    this.modes = const [],
+    this.activeModeId,
     this.defaultPreset = VibrationPreset.single,
     this.apps = const {},
     this.chats = const [],
@@ -148,6 +215,15 @@ class RelaySettings {
     this.toneNeutral,
     this.keywordRules = const [],
   });
+
+  /// Every mode in the user's order; empty before the phone answers.
+  final List<RelayMode> modes;
+
+  /// The mode whose rules these settings are. Quiet hours belong to every mode.
+  final String? activeModeId;
+  RelayMode? get activeMode =>
+      modes.where((mode) => mode.id == activeModeId).firstOrNull;
+
   final VibrationPreset defaultPreset;
   final Map<String, AppNotificationRule> apps;
   final List<SavedChat> chats;
@@ -195,6 +271,11 @@ class RelaySettings {
     VibrationPreset? optional(Object? value) =>
         value == null ? null : VibrationPreset.parse(value);
     return RelaySettings(
+      modes: [
+        for (final mode in map['modes'] as List? ?? const [])
+          RelayMode.fromMap(mode as Map),
+      ],
+      activeModeId: map['activeMode'] as String?,
       defaultPreset: VibrationPreset.parse(map['defaultPreset']),
       apps: appMap.map((key, value) {
         final rule = value as Map;

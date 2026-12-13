@@ -241,6 +241,29 @@ class MainActivity : FlutterActivity() {
                             RelayRuleStore.update(this) { it.copy(keywords = rules) }
                             result.success(null)
                         }
+                        "createMode" -> {
+                            val name = requireNotNull(call.argument<String>("name")).trim()
+                            val icon = requireNotNull(call.argument<String>("icon"))
+                            RelayRuleStore.updateModes(this) { it.create(java.util.UUID.randomUUID().toString(), name, icon) }
+                            result.success(null)
+                        }
+                        "switchMode" -> {
+                            val id = requireNotNull(call.argument<String>("id"))
+                            RelayRuleStore.updateModes(this) { it.switchTo(id) }
+                            result.success(null)
+                        }
+                        "editMode" -> {
+                            val id = requireNotNull(call.argument<String>("id"))
+                            val name = requireNotNull(call.argument<String>("name")).trim()
+                            val icon = requireNotNull(call.argument<String>("icon"))
+                            RelayRuleStore.updateModes(this) { it.edit(id, name, icon) }
+                            result.success(null)
+                        }
+                        "deleteMode" -> {
+                            val id = requireNotNull(call.argument<String>("id"))
+                            RelayRuleStore.updateModes(this) { it.delete(id) }
+                            result.success(null)
+                        }
                         "apps" -> Thread {
                             try {
                                 val apps = RelayAppSelection.available(this)
