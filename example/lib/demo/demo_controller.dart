@@ -495,6 +495,13 @@ class DemoController extends ChangeNotifier {
     };
   }
 
+  /// Whether anything can buzz: an installed app, or calls (which ring
+  /// without any app chosen). Matches the phone's own check before starting.
+  bool get buzzesSomething =>
+      (selectedApps.isNotEmpty &&
+          (apps.isEmpty || selectedInstalledAppCount > 0)) ||
+      settings.callAlertsEnabled;
+
   bool get busy => _activeTrial != null;
   String? get operationId => _activeTrial?['operation'] as String?;
   bool get controlsBlocked =>
@@ -1076,7 +1083,7 @@ class DemoController extends ChangeNotifier {
       throw StateError('Wait for the current operation.');
     }
     if (relayRunning) return;
-    if (selectedApps.isEmpty) throw StateError('Select at least one app.');
+    if (!buzzesSomething) throw StateError('Turn on an app or calls first.');
     _requestedRelayTransition = RelayTransition.starting;
     changingRelay = true;
     setupError = null;

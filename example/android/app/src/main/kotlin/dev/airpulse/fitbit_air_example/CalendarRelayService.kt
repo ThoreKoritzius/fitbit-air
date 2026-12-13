@@ -216,12 +216,14 @@ class CalendarRelayService : Service() {
         if (engine != null || waitingForListener) return START_STICKY
         // Null after Android restarted the sticky service in a new process.
         resumeReason = intent?.getStringExtra(RESUME_REASON) ?: if (intent == null) "process" else null
-        selectedPackages = RelayRuleStore.read(this).selectedPackages
-        RelayRuleStore.read(this).let { toneEnabled = it.tone.enabled; keywordRules = it.keywords }
+        val startConfig = RelayRuleStore.read(this)
+        selectedPackages = startConfig.selectedPackages
+        toneEnabled = startConfig.tone.enabled
+        keywordRules = startConfig.keywords
         if (toneEnabled) RelayToneLexicons.preload(this)
         pulseStyle = RelayAppSelection.pulseStyle(this)
-        if (selectedPackages.isEmpty()) {
-            saveOutcome("Select at least one notification app before starting.")
+        if (!startConfig.buzzesSomething) {
+            saveOutcome("Turn on an app or calls before starting.")
             stopSelf()
             return START_NOT_STICKY
         }
@@ -300,7 +302,7 @@ class CalendarRelayService : Service() {
                                 settingsChanged()
                                 refreshPhoneCalls()
                                 handler.removeCallbacks(watchdog)
-                                saveOutcome("Listening for alerts from ${selectedPackages.size} selected app(s).")
+                                saveOutcome(if (selectedPackages.isEmpty()) "Listening for calls." else "Listening for alerts from ${selectedPackages.size} selected app(s).")
                                 result.success(null)
                                 if (stopping) requestStop("Relay stopped.")
                             } catch (error: Exception) {
