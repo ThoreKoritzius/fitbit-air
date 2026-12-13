@@ -324,7 +324,7 @@ class MainActivity : FlutterActivity() {
                             if (!CalendarRelayService.hasAccess(this) || !CalendarNotificationListener.connected) {
                                 result.error("NOTIFICATION_ACCESS", "Enable notification access and wait for connection first.", null)
                             } else {
-                                require(RelayRuleStore.read(this).selectedPackages.isNotEmpty()) { "Select at least one app first." }
+                                require(RelayRuleStore.read(this).buzzesSomething) { "Turn on an app or calls first." }
                                 RelayAutoResume.setWanted(this, true)
                                 CalendarRelayService.start(this)
                                 result.success(null)

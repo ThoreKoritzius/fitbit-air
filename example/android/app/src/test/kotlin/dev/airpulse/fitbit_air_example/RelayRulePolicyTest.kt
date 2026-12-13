@@ -112,4 +112,11 @@ class RelayRulePolicyTest {
         assertFalse(filter.accept(whatsapp, "id", 101, 105, false, false, 101))
         assertTrue(filter.accept(whatsapp, "id", 106, 107, false, false, 106))
     }
+
+    @Test fun `calls alone are something that can buzz`() {
+        assertFalse(RelayRuleConfig().buzzesSomething)
+        assertFalse(RelayRuleConfig(apps = mapOf("app" to RelayAppRule(false))).buzzesSomething)
+        assertTrue(RelayRuleConfig(apps = mapOf("app" to RelayAppRule(true))).buzzesSomething)
+        assertTrue(RelayRuleConfig(calls = RelayCallRule(enabled = true)).buzzesSomething)
+    }
 }
