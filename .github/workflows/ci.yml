@@ -79,7 +79,9 @@ jobs:
           api-level: ${{ matrix.api }}
           target: ${{ matrix.target }}
           arch: x86_64
-          ram-size: 3072M
+          # 3 GB ran out right after boot on the 16 KB-page image: the low-memory killer
+          # killed Air Relay even in the foreground, failing the launch check below.
+          ram-size: 4096M
           disk-size: 2048M
           script: |
             adb install --no-streaming release/app-release.apk
