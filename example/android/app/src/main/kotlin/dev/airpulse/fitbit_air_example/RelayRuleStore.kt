@@ -201,6 +201,7 @@ internal object RelayRuleStore {
                 val restricted = it.rules.onlySavedChats.intersect(selected)
                 mapOf("id" to it.id, "name" to it.name, "icon" to it.icon,
                     "selectedApps" to selected.sorted(), "calls" to it.rules.calls.enabled,
+                    "appCalls" to it.rules.calls.appCalls,
                     "onlySavedApps" to restricted.sorted(),
                     "savedChats" to it.rules.chats.values.count { chat -> chat.packageName in restricted },
                     "onlyCallers" to it.rules.calls.onlyCallers, "callers" to it.rules.calls.callers.size)

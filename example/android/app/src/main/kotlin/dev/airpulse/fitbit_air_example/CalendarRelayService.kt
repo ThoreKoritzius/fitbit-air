@@ -72,9 +72,10 @@ class CalendarRelayService : Service() {
     }
     /** Audio-mode watcher (API 31+, no extra permission) to stop ringing VoIP calls promptly on answer/end. */
     private val callAudio = RelayCallAudio(this) { reason ->
-        ringingCalls.activeKeys()
-            .filter { it != RelayPhoneCalls.KEY }
-            .forEach { key -> calls.notRinging(key, reason) }
+        ringingCalls.activeVoipKeys().forEach { key ->
+            ringingCalls.onAudioStopped(key)
+            calls.notRinging(key, reason)
+        }
     }
     private var wakeLock: PowerManager.WakeLock? = null
     private var pending = 0
@@ -332,18 +333,6 @@ class CalendarRelayService : Service() {
     private fun phoneAwake(silence: RelaySilence): Boolean =
         silence.onlyWhileAsleep && getSystemService(PowerManager::class.java).isInteractive
 
-    /** The default phone app, or a system app such as Samsung's in-call screen. */
-    private fun isPhoneApp(packageName: String): Boolean {
-        val dialer = runCatching { getSystemService(android.telecom.TelecomManager::class.java).defaultDialerPackage }.getOrNull()
-        if (packageName == dialer) return true
-        return runCatching {
-            packageManager.getApplicationInfo(packageName, 0).flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0
-        }.onFailure {
-            // Hidden by package visibility: the manifest queries in-call screens so this stays rare.
-            android.util.Log.i("AirRelay", "call app $packageName not visible: ${it.javaClass.simpleName}")
-        }.getOrDefault(false)
-    }
-
     internal fun onAlert(packageName: String, key: String, postedAt: Long, ongoing: Boolean, summary: Boolean, messageTimestamp: Long?, conversationIds: Set<String>, tone: RelayTone? = null, keyword: RelayKeywordRule? = null,
                          silent: Boolean = false, alertOnce: Boolean = false,
                          group: String? = null, groupAlertBehavior: Int = android.app.Notification.GROUP_ALERT_ALL,
@@ -451,21 +440,33 @@ class CalendarRelayService : Service() {
     }
 
     /** A call notification says its call no longer rings. */
-    internal fun onCallNotRinging(key: String, reason: String) = calls.notRinging(key, reason)
+    internal fun onCallNotRinging(key: String, reason: String) {
+        ringingCalls.clearAudioSuppression(key)
+        calls.notRinging(key, reason)
+    }
 
     internal fun onIncomingCall(packageName: String, key: String, postedAt: Long, phoneCall: Boolean = false,
                                 caller: RelayCaller? = null) {
         if (!ready || stopping) { RelayCallSignals.outcome(key, "relay_not_ready"); return }
         val config = RelayRuleStore.read(this)
+        val isPhone = phoneCall || showsPhoneCalls(packageName)
+        val source = when {
+            phoneCall -> RelayRingingCalls.Source.PHONE_STATE
+            isPhone -> RelayRingingCalls.Source.PHONE_APP
+            else -> RelayRingingCalls.Source.VOIP
+        }
         // Every post, even of a call that rings already, so later posts can name the caller.
         // In memory only, and only while "repeat callers" is on.
         val repeat = config.calls.enabled && config.calls.repeatCallers &&
-            repeatCallers.called(key, packageName, phoneCall || showsPhoneCalls(packageName), caller, System.currentTimeMillis())
-        val ring = ringingCalls.onIncoming(key, caller) ?: run { RelayCallSignals.outcome(key, "still_ringing"); return }
+            repeatCallers.called(key, packageName, isPhone, caller, System.currentTimeMillis())
+        val ring = ringingCalls.onIncoming(key, caller, source) ?: run {
+            RelayCallSignals.outcome(key, if (ringingCalls.isAudioSuppressed(key)) "audio_stopped" else "still_ringing")
+            return
+        }
         val now = System.currentTimeMillis()
         if (postedAt > now || now - postedAt >= 30_000) { RelayCallSignals.outcome(key, "stale"); return }
         val match = config.calls.match() ?: run { RelayCallSignals.outcome(key, "calls_off"); return }
-        if (!RelayCallPolicy.accepts(packageName, selectedPackages, phoneCall || isPhoneApp(packageName), config.calls.appCalls)) {
+        if (!RelayCallPolicy.accepts(packageName, selectedPackages, isPhone, config.calls.appCalls)) {
             android.util.Log.i("AirRelay", "call from $packageName ignored: app calls off")
             RelayCallSignals.outcome(key, "app_calls_off")
             record(nextId(), packageName, postedAt, "filtered", call = true)
@@ -527,6 +528,7 @@ class CalendarRelayService : Service() {
         groupAlerts.removed(key)
         heldBack.remove(key)
         repeatCallers.ended(key)
+        ringingCalls.clearAudioSuppression(key)
         // A ringing call's re-post may have lost its call category; removing it still ends the call.
         calls.removed(key)
     }
@@ -650,7 +652,12 @@ class CalendarRelayService : Service() {
         when {
             !ringingCalls.isRinging(ring) -> "call_ended"
             !config.calls.enabled || packageName == null ||
-                !RelayCallPolicy.accepts(packageName, config.selectedPackages, isPhoneApp(packageName), config.calls.appCalls) ||
+                !RelayCallPolicy.accepts(
+                    packageName,
+                    config.selectedPackages,
+                    ring.source != RelayRingingCalls.Source.VOIP || showsPhoneCalls(packageName),
+                    config.calls.appCalls,
+                ) ||
                 !config.calls.accepts(ring.caller) -> "filtered"
             else -> null
         }

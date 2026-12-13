@@ -1848,6 +1848,7 @@ void main() {
     await mount(tester);
     await tap(tester, 'nav-rules');
     await tap(tester, 'call-vibration');
+    await revealOnCallsPage(tester, 'quiet-repeat');
     final repeat = tester.widget<SwitchListTile>(
       find.byKey(const ValueKey('quiet-repeat')),
     );

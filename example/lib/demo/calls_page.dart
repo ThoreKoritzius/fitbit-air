@@ -208,9 +208,10 @@ class CallsPage extends StatelessWidget {
                 SwitchListTile(
                   key: const ValueKey('calls-app-calls'),
                   secondary: const Icon(Icons.chat_outlined),
-                  title: const Text('App calls'),
+                  title: const Text('Include app calls'),
                   subtitle: const Text(
-                    'WhatsApp, Signal, Telegram and other calling apps',
+                    'WhatsApp, Signal, Telegram and other calling apps, even '
+                    'when their messages are muted',
                   ),
                   value: settings.callAppCalls,
                   onChanged: on && !busy

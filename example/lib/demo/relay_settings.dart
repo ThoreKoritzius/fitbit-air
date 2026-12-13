@@ -130,6 +130,7 @@ class RelayMode {
     this.icon = 'home',
     this.selectedApps = const {},
     this.calls = false,
+    this.appCalls = true,
     this.onlySavedApps = const {},
     this.savedChats = 0,
     this.onlyCallers = false,
@@ -141,6 +142,7 @@ class RelayMode {
   /// What this mode lets buzz, for its summary.
   final Set<String> selectedApps;
   final bool calls;
+  final bool appCalls;
 
   /// Selected apps where only saved chats buzz, and how many chats those are.
   final Set<String> onlySavedApps;
@@ -161,6 +163,7 @@ class RelayMode {
       for (final pkg in map['selectedApps'] as List? ?? const []) '$pkg',
     },
     calls: map['calls'] == true,
+    appCalls: map['appCalls'] != false,
     onlySavedApps: {
       for (final pkg in map['onlySavedApps'] as List? ?? const []) '$pkg',
     },

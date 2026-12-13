@@ -388,6 +388,29 @@ void main() {
       of(const RelayMode(id: 'd', name: 'Sleep', calls: true)),
       'Calls only',
     );
+    expect(
+      of(
+        const RelayMode(
+          id: 'd2',
+          name: 'Phone only',
+          calls: true,
+          appCalls: false,
+        ),
+      ),
+      'Phone calls only',
+    );
+    expect(
+      of(
+        const RelayMode(
+          id: 'd3',
+          name: 'Apps + phone',
+          selectedApps: {'com.whatsapp', 'com.mail', 'com.cal'},
+          calls: true,
+          appCalls: false,
+        ),
+      ),
+      '3 apps · phone calls',
+    );
     expect(of(const RelayMode(id: 'e', name: 'Off')), 'Nothing buzzes');
   });
 

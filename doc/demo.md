@@ -198,9 +198,14 @@ Turn on **Rules → Incoming calls** and leave the relay running. By default
 the Air rings about once a second until the call is answered, declined or
 missed (at most 45 s); one-time vibrations remain as options. Calls from the
 Phone app (the default dialer, or a built-in in-call screen such as Samsung's)
-always count; calls from other apps such as WhatsApp count when that app is
-turned on under **Apps**. This works when the calling app posts Android's
-standard incoming-call notification. App and device support can vary.
+always count. **Include app calls** is on by default so calls from calling
+apps such as WhatsApp, Signal and Telegram also ring even when those apps are
+muted for regular messages; turn it off to ring only for phone (SIM) calls.
+This works when the calling app posts Android's standard incoming-call
+notification (`CallStyle` or `CATEGORY_CALL` full-screen). On Android 12+,
+Air Relay also watches Android's audio mode (no extra permission) to stop
+ringing promptly when a VoIP call is answered or ends. App and device support
+can vary.
 
 Some phone makers' call apps don't post a recognizable ringing-call
 notification. Turning on Incoming calls therefore also asks for the Phone

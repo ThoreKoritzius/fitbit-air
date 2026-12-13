@@ -62,7 +62,7 @@ class CalendarNotificationListener : NotificationListenerService() {
             RelayCallSignals.seen(sbn.key, signal)
             android.util.Log.i("AirRelay", "call-like notification: $signal")
         }
-        when (RelayCallPolicy.route(callType, isCall, ringing, callStyle, declaredType, fullScreen, insistent, ongoing)) {
+        when (RelayCallPolicy.route(callType, isCall, ringing, callStyle, declaredType)) {
             RelayCallPolicy.Route.INCOMING -> {
                 if (relay == null) RelayCallSignals.outcome(sbn.key, "relay_off")
                 relay?.onIncomingCallNotification(sbn.packageName, sbn.key, sbn.postTime, caller(n))
@@ -225,10 +225,7 @@ class CalendarNotificationListener : NotificationListenerService() {
             fullScreen = notification.fullScreenIntent != null,
             callStyle = isCallStyle(notification),
             hasAnswerIntent = hasAnswerIntent(notification),
-            insistent = notification.flags and Notification.FLAG_INSISTENT != 0,
-            ongoing = notification.flags and Notification.FLAG_ONGOING_EVENT != 0,
             isAlarm = notification.category == Notification.CATEGORY_ALARM,
-            hasCallActions = (notification.actions?.size ?: 0) >= 2,
         )
 
         var connected = false
