@@ -8,8 +8,12 @@ class AppSelectionButtons extends StatelessWidget {
     required this.controller,
     required this.blocked,
     required this.perform,
+    required this.visible,
     this.onSelectedFirst,
   });
+
+  /// The apps the list shows now, after any search: the buttons change only these.
+  final List<String> visible;
 
   final DemoController controller;
   final bool blocked;
@@ -22,23 +26,23 @@ class AppSelectionButtons extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 8),
       minimumSize: const Size(0, 48),
     );
+    final selected = visible.where(controller.selectedApps.contains).length;
     return Wrap(
       children: [
         TextButton(
           style: buttonStyle,
-          onPressed:
-              blocked ||
-                  controller.apps.isEmpty ||
-                  controller.selectedInstalledAppCount == controller.apps.length
+          key: const ValueKey('select-all-apps'),
+          onPressed: blocked || visible.isEmpty || selected == visible.length
               ? null
-              : () => perform(() => controller.selectAllApps(true)),
+              : () => perform(() => controller.setAppsSelected(visible, true)),
           child: const Text('Select all'),
         ),
         TextButton(
           style: buttonStyle,
-          onPressed: blocked || controller.selectedApps.isEmpty
+          key: const ValueKey('deselect-all-apps'),
+          onPressed: blocked || selected == 0
               ? null
-              : () => perform(() => controller.selectAllApps(false)),
+              : () => perform(() => controller.setAppsSelected(visible, false)),
           child: const Text('Deselect all'),
         ),
         if (onSelectedFirst != null)

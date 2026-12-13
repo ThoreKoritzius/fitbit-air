@@ -43,13 +43,22 @@ step.
    (`notification-disclosure`) before `notification-access-settings`, then
    offers Air Relay's own notification (`setup-notification-controls`, or
    `setup-skip-controls`).
-4. **Choose your apps** lists installed chat, calendar and mail apps first
-   (`setup-app-<package>`); `setup-show-all` reveals search and every app.
+4. **What should buzz your Air?** starts with a phone calls switch
+   (`setup-calls`, which also asks for the Phone permission), then lists
+   installed chat, calendar and mail apps (`setup-app-<package>`). The switch at
+   the top of that list (`setup-all-suggested`) turns all of them on or off.
+   Setup never turns on every installed app at once. `setup-show-all` reveals
+   search and every app. There, *Select all* and *Deselect all*
+   (`select-all-apps`, `deselect-all-apps`) change only the apps the search
+   shows, as they do on Rules → Apps. At least one app is still needed to
+   continue.
 5. **You're all set** offers an optional test buzz (`setup-test`, then
    `setup-felt` or `setup-did-not-feel`) and finishes with
    `setup-start-relay` (completes setup and starts notifications) or
    `setup-finish-later` (completes setup only). A test is never recorded as
-   felt unless the user says so.
+   felt unless the user says so. A "Make it yours in Rules" card
+   (`setup-more-in-rules`) names a few things Rules can do: only certain
+   people, keywords and quiet hours.
 
 ## Shared controller and stable controls
 

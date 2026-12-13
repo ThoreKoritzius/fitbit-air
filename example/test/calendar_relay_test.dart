@@ -582,6 +582,67 @@ void main() {
     },
   );
 
+  testWidgets(
+    'setup turns on calls and all suggested apps, then points to Rules',
+    (tester) async {
+      access = true;
+      setupCompleted = false;
+      selected = [];
+      rules['callAlertsSupported'] = true;
+      await mount(tester);
+      await tap(tester, 'setup-get-started');
+      await tap(tester, 'setup-next');
+      await tap(tester, 'setup-next');
+      expect(find.text('What should buzz your Air?'), findsOneWidget);
+      expect(find.text('Turn on calls or an app'), findsOneWidget);
+
+      await tap(tester, 'setup-all-suggested');
+      // Suggested apps only; other apps stay off.
+      expect(selected.toSet(), {
+        'com.google.android.calendar',
+        'com.whatsapp',
+        'org.thoughtcrime.securesms',
+      });
+      expect(find.text('All 3 on'), findsOneWidget);
+
+      await tap(tester, 'setup-calls');
+      expect(rules['callAlertsEnabled'], isTrue);
+      // Turning calls on also asks for the Phone permission.
+      expect(calls, contains('allowPhoneCalls'));
+      expect(find.text('3 apps and calls will buzz your Air'), findsOneWidget);
+
+      await tap(tester, 'setup-all-suggested');
+      expect(selected, isEmpty);
+      await tap(tester, 'setup-all-suggested');
+
+      await tap(tester, 'setup-next');
+      expect(find.textContaining('and ring for calls'), findsOneWidget);
+      expect(
+        await reveal(tester, find.byKey(const ValueKey('setup-more-in-rules'))),
+        findsOneWidget,
+      );
+      expect(find.text('Only certain people'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('select all and deselect all change only the apps found', (
+    tester,
+  ) async {
+    selected = ['com.example.notes'];
+    await mount(tester);
+    await tap(tester, 'app-picker');
+    await tester.enterText(find.byKey(const ValueKey('app-search')), 'whats');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('select-all-apps')));
+    await tester.pumpAndSettle();
+    expect(selected.toSet(), {'com.example.notes', 'com.whatsapp'});
+    await tester.tap(find.byKey(const ValueKey('deselect-all-apps')));
+    await tester.pumpAndSettle();
+    expect(selected, ['com.example.notes']);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('setup can finish without a test or starting notifications', (
     tester,
   ) async {
@@ -691,6 +752,32 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  testWidgets('setup can finish with calls alone and start the relay', (
+    tester,
+  ) async {
+    setupCompleted = false;
+    access = true;
+    selected = [];
+    rules['callAlertsSupported'] = true;
+    await mount(tester);
+    await tap(tester, 'setup-get-started');
+    await tap(tester, 'setup-next');
+    await tap(tester, 'setup-next');
+    FilledButton next() =>
+        tester.widget<FilledButton>(find.byKey(const ValueKey('setup-next')));
+    expect(next().onPressed, isNull);
+    await tap(tester, 'setup-calls');
+    expect(selected, isEmpty);
+    expect(find.text('Calls will ring your Air'), findsOneWidget);
+    expect(next().onPressed, isNotNull);
+    await tap(tester, 'setup-next');
+    expect(find.text('Your Air will ring for calls.'), findsOneWidget);
+    await tap(tester, 'setup-start-relay');
+    expect(setupCompleted, isTrue);
+    expect(calls.where((call) => call == 'start'), hasLength(1));
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('setup requires a selected app that is actually installed', (
     tester,

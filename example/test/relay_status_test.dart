@@ -49,6 +49,26 @@ void main() {
     expect(RelayStatus.fromController(state).title, 'Finishing up');
   });
 
+  test('calls alone are enough to run, with no app chosen', () {
+    state.selectedApps.clear();
+    expect(RelayStatus.fromController(state).title, 'Choose what buzzes');
+    state.settings = const RelaySettings(callAlertsEnabled: true);
+    expect(state.buzzesSomething, isTrue);
+    expect(RelayStatus.fromController(state).recovery, RelayRecovery.none);
+    expect(RelayStatus.fromController(state).title, 'Ready when you are');
+    expect(state.whatBuzzesSummary, 'For calls');
+  });
+
+  test('a selected app that is no longer installed does not count', () {
+    state
+      ..selectedApps = {'gone.app'}
+      ..apps = [
+        {'packageName': 'other.app', 'label': 'Other'},
+      ];
+    expect(state.buzzesSomething, isFalse);
+    expect(RelayStatus.fromController(state).recovery, RelayRecovery.rules);
+  });
+
   test('empty selection and pairing have specific recovery actions', () {
     state.selectedApps.clear();
     expect(RelayStatus.fromController(state).recovery, RelayRecovery.rules);

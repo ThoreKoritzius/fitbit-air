@@ -71,6 +71,10 @@ class _AppsPageState extends State<AppsPage> {
               controller: state,
               blocked: busy,
               perform: widget.perform,
+              visible: [
+                for (final app in state.filteredApps)
+                  app['packageName']! as String,
+              ],
               onSelectedFirst: () =>
                   setState(() => _selectedAtSort = Set.of(state.selectedApps)),
             ),
