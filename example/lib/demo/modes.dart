@@ -64,10 +64,14 @@ String modeSummary(DemoController controller, RelayMode mode) {
       ? 'calls off'
       : mode.onlyCallers
       ? '${mode.callers} ${mode.callers == 1 ? 'caller' : 'callers'}'
-      : 'all calls';
+            '${mode.appCalls ? '' : ' · phone only'}'
+      : mode.appCalls
+      ? 'all calls'
+      : 'phone calls';
   if (parts.isEmpty) {
     if (!mode.calls) return 'Nothing buzzes';
-    return mode.onlyCallers ? 'Calls only · $calls' : 'Calls only';
+    if (mode.onlyCallers) return 'Calls only · $calls';
+    return mode.appCalls ? 'Calls only' : 'Phone calls only';
   }
   final text = [...parts, calls].join(' · ');
   return text[0].toUpperCase() + text.substring(1);

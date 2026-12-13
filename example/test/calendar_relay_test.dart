@@ -238,6 +238,9 @@ void main() {
             case 'setCallAlertsEnabled':
               rules['callAlertsEnabled'] = (call.arguments as Map)['enabled'];
               return null;
+            case 'setAppCallsEnabled':
+              rules['callAppCalls'] = (call.arguments as Map)['enabled'];
+              return null;
             case 'pickCaller':
               final pick = nextPick;
               if (pick == null) return null;
@@ -815,12 +818,12 @@ void main() {
       bool tappable() => tester.widget<Switch>(toggle).onChanged != null;
       final initialRect = tester.getRect(toggle);
       expect(value(), isFalse);
-      expect(find.text('Notifications off'), findsOneWidget);
+      expect(find.text('Relay off'), findsOneWidget);
       await tester.tap(toggle);
       await tester.pump();
       expect(find.byKey(const ValueKey('relay-toggle-progress')), findsNothing);
       await tester.pump(const Duration(milliseconds: 150));
-      expect(find.text('Notifications off'), findsOneWidget);
+      expect(find.text('Relay off'), findsOneWidget);
       expect(find.text('Starting…'), findsOneWidget);
       expect(tappable(), isFalse);
       expect(value(), isFalse);
@@ -834,13 +837,13 @@ void main() {
       await tester.pump(const Duration(milliseconds: 150));
       expect(controller.changingRelay, isFalse);
       expect(controller.relayTransition, RelayTransition.starting);
-      expect(find.text('Notifications off'), findsOneWidget);
+      expect(find.text('Relay off'), findsOneWidget);
       expect(find.text('Starting…'), findsOneWidget);
       expect(calls.where((call) => call == 'start'), hasLength(1));
       readyOverride = true;
       await controller.refresh();
       await tester.pumpAndSettle();
-      expect(find.text('Notifications on'), findsOneWidget);
+      expect(find.text('Relay on'), findsOneWidget);
       expect(find.byKey(const ValueKey('relay-toggle-progress')), findsNothing);
       expect(tester.getRect(toggle), initialRect);
       expect(value(), isTrue);
@@ -849,7 +852,7 @@ void main() {
       await tester.pump();
       expect(find.byKey(const ValueKey('relay-toggle-progress')), findsNothing);
       await tester.pump(const Duration(milliseconds: 150));
-      expect(find.text('Notifications on'), findsOneWidget);
+      expect(find.text('Relay on'), findsOneWidget);
       expect(find.text('Stopping…'), findsOneWidget);
       expect(value(), isTrue);
       expect(tester.getRect(toggle), initialRect);
@@ -859,7 +862,7 @@ void main() {
       readyOverride = false;
       await controller.refresh();
       await tester.pumpAndSettle();
-      expect(find.text('Notifications off'), findsOneWidget);
+      expect(find.text('Relay off'), findsOneWidget);
       expect(tester.getRect(toggle), initialRect);
       expect(value(), isFalse);
       expect(calls.where((call) => call == 'stop'), hasLength(1));
@@ -890,7 +893,7 @@ void main() {
       await tester.tap(toggle);
       tapAcknowledgement!.complete();
       await tester.pumpAndSettle();
-      expect(find.text('Notifications on'), findsOneWidget);
+      expect(find.text('Relay on'), findsOneWidget);
       expect(calls.where((c) => c == 'start'), hasLength(1));
       expect(find.text('Finishing your test first…'), findsNothing);
       expect(find.byKey(const ValueKey('error-bar')), findsNothing);
@@ -904,7 +907,7 @@ void main() {
     failStart = true;
     await mount(tester);
     await tap(tester, 'relay-toggle');
-    expect(find.text('Notifications off'), findsOneWidget);
+    expect(find.text('Relay off'), findsOneWidget);
     expect(controller.relayTransition, isNull);
     expect(
       tester
@@ -1845,6 +1848,7 @@ void main() {
     await mount(tester);
     await tap(tester, 'nav-rules');
     await tap(tester, 'call-vibration');
+    await revealOnCallsPage(tester, 'quiet-repeat');
     final repeat = tester.widget<SwitchListTile>(
       find.byKey(const ValueKey('quiet-repeat')),
     );
@@ -1922,6 +1926,26 @@ void main() {
     final calls = (controller.report()['calls'] as Map);
     expect(calls['callerCount'], 1);
     expect(calls['onlyCallers'], isTrue);
+    expect(calls['appCalls'], isTrue);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('app calls can be toggled independently of selected apps', (
+    tester,
+  ) async {
+    access = true;
+    rules.addAll({'callAlertsSupported': true, 'callAlertsEnabled': true});
+    await mount(tester);
+    await tap(tester, 'nav-rules');
+    expect(find.text('Everyone'), findsOneWidget);
+    await tap(tester, 'call-vibration');
+    await tap(tester, 'calls-app-calls');
+    expect(calls, contains('setAppCallsEnabled'));
+    expect(rules['callAppCalls'], isFalse);
+    expect((controller.report()['calls'] as Map)['appCalls'], isFalse);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Everyone · Phone only'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 }

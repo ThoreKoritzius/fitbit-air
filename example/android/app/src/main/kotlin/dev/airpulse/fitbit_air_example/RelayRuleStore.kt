@@ -122,7 +122,9 @@ internal object RelayRuleStore {
                 } ?: emptyList(),
                 // Saved before calls could get through quiet hours: none do.
                 calls?.optBoolean("urgentCallers", false) ?: false,
-                calls?.optBoolean("repeatCallers", false) ?: false),
+                calls?.optBoolean("repeatCallers", false) ?: false,
+                // Saved before app calls had their own switch: on by default so WhatsApp/Signal calls work.
+                calls?.optBoolean("appCalls", true) ?: true),
             if (keywords == null) emptyList() else (0 until keywords.length()).map { i ->
                 val rule = keywords.getJSONObject(i)
                 val words = rule.getJSONArray("words")
@@ -150,6 +152,7 @@ internal object RelayRuleStore {
         json.put("calls", JSONObject().put("enabled", config.calls.enabled).put("preset", config.calls.preset.id)
             .put("ring", config.calls.ring).put("onlyCallers", config.calls.onlyCallers)
             .put("urgentCallers", config.calls.urgentCallers).put("repeatCallers", config.calls.repeatCallers)
+            .put("appCalls", config.calls.appCalls)
             .put("callers", JSONArray(config.calls.callers.map { caller ->
                 JSONObject().put("id", caller.id).put("label", caller.label)
                     .put("lookupKey", caller.lookupKey ?: JSONObject.NULL).put("numberKeys", JSONArray(caller.numberKeys.toList()))
@@ -198,6 +201,7 @@ internal object RelayRuleStore {
                 val restricted = it.rules.onlySavedChats.intersect(selected)
                 mapOf("id" to it.id, "name" to it.name, "icon" to it.icon,
                     "selectedApps" to selected.sorted(), "calls" to it.rules.calls.enabled,
+                    "appCalls" to it.rules.calls.appCalls,
                     "onlySavedApps" to restricted.sorted(),
                     "savedChats" to it.rules.chats.values.count { chat -> chat.packageName in restricted },
                     "onlyCallers" to it.rules.calls.onlyCallers, "callers" to it.rules.calls.callers.size)
@@ -216,6 +220,7 @@ internal object RelayRuleStore {
             "callAlertsEnabled" to c.calls.enabled, "callPreset" to c.calls.preset.id, "callRing" to c.calls.ring,
             "callOnlyCallers" to c.calls.onlyCallers,
             "callUrgentCallers" to c.calls.urgentCallers, "callRepeatCallers" to c.calls.repeatCallers,
+            "callAppCalls" to c.calls.appCalls,
             // For this phone's own screens; the diagnostic report keeps only the count.
             "callers" to c.calls.callers.map { caller ->
                 mapOf("id" to caller.id, "label" to caller.label, "numberCount" to caller.numberKeys.size,

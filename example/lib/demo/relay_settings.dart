@@ -130,6 +130,7 @@ class RelayMode {
     this.icon = 'home',
     this.selectedApps = const {},
     this.calls = false,
+    this.appCalls = true,
     this.onlySavedApps = const {},
     this.savedChats = 0,
     this.onlyCallers = false,
@@ -141,6 +142,7 @@ class RelayMode {
   /// What this mode lets buzz, for its summary.
   final Set<String> selectedApps;
   final bool calls;
+  final bool appCalls;
 
   /// Selected apps where only saved chats buzz, and how many chats those are.
   final Set<String> onlySavedApps;
@@ -161,6 +163,7 @@ class RelayMode {
       for (final pkg in map['selectedApps'] as List? ?? const []) '$pkg',
     },
     calls: map['calls'] == true,
+    appCalls: map['appCalls'] != false,
     onlySavedApps: {
       for (final pkg in map['onlySavedApps'] as List? ?? const []) '$pkg',
     },
@@ -203,6 +206,7 @@ class RelaySettings {
     this.silenceReason,
     this.callAlertsSupported = false,
     this.callAlertsEnabled = false,
+    this.callAppCalls = true,
     this.callPreset = VibrationPreset.single,
     this.callRing = true,
     this.callOnlyCallers = false,
@@ -239,6 +243,10 @@ class RelaySettings {
 
   final bool callAlertsSupported;
   final bool callAlertsEnabled;
+
+  /// Calls from calling apps (WhatsApp, Signal, Telegram, …), even when
+  /// regular messages from those apps are muted.
+  final bool callAppCalls;
   final VibrationPreset callPreset;
 
   /// Ring until the call stops ringing (default); otherwise [callPreset] once.
@@ -305,6 +313,7 @@ class RelaySettings {
       silenceReason: map['silenceReason'] as String?,
       callAlertsSupported: map['callAlertsSupported'] == true,
       callAlertsEnabled: map['callAlertsEnabled'] == true,
+      callAppCalls: map['callAppCalls'] != false,
       callPreset: optional(map['callPreset']) ?? VibrationPreset.single,
       callRing: map['callRing'] != false,
       callOnlyCallers: map['callOnlyCallers'] == true,

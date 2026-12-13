@@ -21,9 +21,12 @@ class RelayRuleStoreTest {
     }
 
     @Test fun callRuleRoundTripsAndDefaultsOffForOlderSettings() {
-        val expected = RelayRuleConfig(calls = RelayCallRule(true, RelayPreset.LOW))
+        val expected = RelayRuleConfig(calls = RelayCallRule(true, RelayPreset.LOW, appCalls = false))
         val encoded = RelayRuleStore.encode(expected)
         assertEquals(expected, RelayRuleStore.decode(encoded))
+        // Older settings without appCalls default appCalls to true.
+        encoded.getJSONObject("calls").remove("appCalls")
+        assertTrue(RelayRuleStore.decode(encoded).calls.appCalls)
         encoded.remove("calls")
         assertEquals(RelayCallRule(), RelayRuleStore.decode(encoded).calls)
     }

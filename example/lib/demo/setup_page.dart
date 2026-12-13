@@ -558,8 +558,10 @@ class _RelaySetupPageState extends State<RelaySetupPage> {
             child: SwitchListTile(
               key: const ValueKey('setup-calls'),
               secondary: const Icon(Icons.call_outlined),
-              title: const Text('Phone calls'),
-              subtitle: const Text('Ring while your phone rings'),
+              title: const Text('Incoming calls'),
+              subtitle: const Text(
+                'Phone calls and calls from apps like WhatsApp',
+              ),
               value: calls,
               onChanged: blocked
                   ? null

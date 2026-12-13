@@ -30,16 +30,19 @@ class CallsRow extends StatelessWidget {
   }
 }
 
-/// Who may ring: "Everyone", "Only Mum", "Only 2 people", or "Off".
+/// Who may ring: "Everyone", "Only Mum", "Only 2 people", or "Off"
+/// (with " · Phone only" when app calls are turned off).
 /// How a call buzzes is on the Incoming calls page.
 String callsSummary(RelaySettings settings) {
   if (!settings.callAlertsEnabled) return 'Off';
-  if (!settings.callOnlyCallers) return 'Everyone';
-  return switch (settings.callers.length) {
-    0 => 'Nobody chosen yet',
-    1 => 'Only ${settings.callers.single.label}',
-    final n => 'Only $n people',
-  };
+  final who = !settings.callOnlyCallers
+      ? 'Everyone'
+      : switch (settings.callers.length) {
+          0 => 'Nobody chosen yet',
+          1 => 'Only ${settings.callers.single.label}',
+          final n => 'Only $n people',
+        };
+  return settings.callAppCalls ? who : '$who · Phone only';
 }
 
 /// How an incoming call buzzes: a ring by default, or one of the vibrations once.
@@ -185,8 +188,8 @@ class CallsPage extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
           children: [
             Text(
-              'Feel calls on your wrist: phone calls, and calls in apps you '
-              'turned on under Apps, such as WhatsApp.',
+              'Feel phone calls and app calls (such as WhatsApp or Signal) on '
+              'your wrist, even if those apps are muted for messages.',
               style: muted,
             ),
             const SizedBox(height: 24),
@@ -201,6 +204,23 @@ class CallsPage extends StatelessWidget {
                       ? null
                       : (enabled) =>
                             perform(() => setCallsEnabled(state, enabled)),
+                ),
+                SwitchListTile(
+                  key: const ValueKey('calls-app-calls'),
+                  secondary: const Icon(Icons.chat_outlined),
+                  title: const Text('Include app calls'),
+                  subtitle: const Text(
+                    'WhatsApp, Signal, Telegram and other calling apps, even '
+                    'when their messages are muted',
+                  ),
+                  value: settings.callAppCalls,
+                  onChanged: on && !busy
+                      ? (enabled) => attemptSave(
+                          context,
+                          () => controller.setAppCallsEnabled(enabled),
+                          failure: controller.setupError,
+                        )
+                      : null,
                 ),
                 ListTile(
                   key: const ValueKey('call-mode'),

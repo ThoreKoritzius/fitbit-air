@@ -92,6 +92,8 @@ internal data class RelayCallRule(
     val urgentCallers: Boolean = false,
     /** During quiet hours and pauses, someone calling again within 15 minutes rings ([RelayRepeatCallers]). */
     val repeatCallers: Boolean = false,
+    /** Also buzz for incoming calls in VoIP apps (WhatsApp, Signal, Telegram, …), even if muted for messages. */
+    val appCalls: Boolean = true,
 ) {
     init {
         require(preset != RelayPreset.MUTE)

@@ -146,16 +146,16 @@ class RelayPanel extends StatelessWidget {
     final title = needsSetup
         ? (started ? 'Finish setup' : 'Set up Air Relay')
         : transition == RelayTransition.starting
-        ? 'Notifications off'
+        ? 'Relay off'
         : transition == RelayTransition.stopping
         ? (paused
               ? 'Paused'
               : state.settings.silenceReason == 'quiet_hours'
               ? 'Quiet hours'
-              : 'Notifications on')
+              : 'Relay on')
         : switch (status.title) {
-            'Ready for notifications' => 'Notifications on',
-            'Ready when you are' => 'Notifications off',
+            'Ready for notifications' => 'Relay on',
+            'Ready when you are' => 'Relay off',
             'Taking a break' => 'Paused',
             _ => status.title,
           };
