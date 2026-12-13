@@ -9,26 +9,60 @@ internal object RelayRuleStore {
     private val packagePattern = Regex("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+")
     private fun prefs(context: Context) = context.getSharedPreferences("relay_rules", Context.MODE_PRIVATE)
 
-    @Synchronized fun read(context: Context): RelayRuleConfig {
+    /** What the relay follows now: the active mode's rules and the shared silence. */
+    fun read(context: Context): RelayRuleConfig = readModes(context).config
+
+    @Synchronized fun readModes(context: Context): RelayModeSet {
         val raw = prefs(context).getString("config", null)
         if (raw == null) {
             val legacy = context.getSharedPreferences("calendar_relay", Context.MODE_PRIVATE)
             val config = migrateRelayRules(RelayAppSelection.selected(context), RelayAppSelection.pulseStyle(context), legacy.getBoolean("rules_migrated", false))
-            write(context, config)
+            val modes = RelayModeSet.single(config)
+            write(context, modes)
             check(legacy.edit().putBoolean("rules_migrated", true).commit()) { "Could not finish migrating settings" }
-            return config
+            return modes
         }
         // Corrupt or newer configs fail closed; never silently enable all chats/apps.
-        val json = runCatching { JSONObject(raw) }.getOrNull() ?: return RelayRuleConfig()
+        val json = runCatching { JSONObject(raw) }.getOrNull() ?: return RelayModeSet.single(RelayRuleConfig())
         if (json.optInt("version") == 1) {
             // Version 1 kept saved chats and "Selected" mode outside this config.
-            val config = runCatching { decode(json, RelayConversations.legacy(context)) }.getOrElse { return RelayRuleConfig() }
-            write(context, config)
+            val config = runCatching { decode(json, RelayConversations.legacy(context)) }.getOrElse { return RelayModeSet.single(RelayRuleConfig()) }
+            val modes = RelayModeSet.single(config)
+            write(context, modes)
             RelayConversations.dropLegacy(context)
-            return config
+            return modes
         }
-        return runCatching { decode(json) }.getOrElse { RelayRuleConfig() }
+        return runCatching { decodeModes(json) }.getOrElse { RelayModeSet.single(RelayRuleConfig()) }
     }
+
+    /**
+     * The saved document is the active mode's version 2 settings, so an older app still
+     * reads what buzzes now; "activeMode" and "modes" add every mode's name and icon, and
+     * the other modes' rules. Settings saved before modes become one mode. Broken mode
+     * data keeps the active rules as a single mode rather than turning everything off.
+     */
+    internal fun decodeModes(json: JSONObject): RelayModeSet {
+        val config = decode(json)
+        val list = json.optJSONArray("modes") ?: return RelayModeSet.single(config)
+        return runCatching {
+            val activeId = json.getString("activeMode")
+            RelayModeSet(activeId, (0 until list.length()).map { i ->
+                val mode = list.getJSONObject(i)
+                val id = mode.getString("id")
+                val icon = mode.optString("icon").takeIf { it in RelayMode.ICONS } ?: RelayMode.DEFAULT_ICON
+                val rules = if (id == activeId) config.copy(silence = RelaySilence()) else decode(mode.getJSONObject("rules")).copy(silence = RelaySilence())
+                RelayMode(id, mode.getString("name"), icon, rules)
+            }, config.silence)
+        }.getOrElse { RelayModeSet.single(config) }
+    }
+
+    internal fun encodeModes(modes: RelayModeSet): JSONObject = encode(modes.config)
+        .put("activeMode", modes.activeId)
+        .put("modes", JSONArray(modes.modes.map { mode ->
+            JSONObject().put("id", mode.id).put("name", mode.name).put("icon", mode.icon).apply {
+                if (mode.id != modes.activeId) put("rules", encode(mode.rules))
+            }
+        }))
 
     /** [legacy] holds version 1's separately stored saved chats and "Selected" flag. */
     internal fun decode(json: JSONObject, legacy: Pair<Map<String, SavedChat>, Boolean>? = null): RelayRuleConfig {
@@ -129,24 +163,39 @@ internal object RelayRuleStore {
         return json
     }
 
-    private fun write(context: Context, config: RelayRuleConfig) {
-        check(prefs(context).edit().putString("config", encode(config).toString()).commit()) { "Could not save settings" }
+    private fun write(context: Context, modes: RelayModeSet) {
+        check(prefs(context).edit().putString("config", encodeModes(modes).toString()).commit()) { "Could not save settings" }
     }
 
+    /** Edits the active mode's rules, or the silence every mode shares. */
     @Synchronized fun update(context: Context, change: (RelayRuleConfig) -> RelayRuleConfig) {
-        val next = change(read(context))
+        val modes = readModes(context)
+        val next = change(modes.config)
         require(next.chats.size <= 64)
         require(next.calls.callers.size <= RelayCallerPolicy.MAX_CALLERS)
         require(next.defaultPreset != RelayPreset.MUTE)
         require(next.onlySavedChats.all { it.matches(packagePattern) })
         require(next.apps.keys.all { it != context.packageName && it.matches(packagePattern) })
-        write(context, next)
+        write(context, modes.withConfig(next))
+        CalendarRelayService.active?.settingsChanged()
+    }
+
+    /** Creates, switches, renames or deletes modes; a switch takes effect from the next notification. */
+    @Synchronized fun updateModes(context: Context, change: (RelayModeSet) -> RelayModeSet) {
+        write(context, change(readModes(context)))
         CalendarRelayService.active?.settingsChanged()
     }
 
     fun status(context: Context): Map<String, Any?> {
-        val c = read(context)
+        val modes = readModes(context)
+        val c = modes.config
         return mapOf("defaultPreset" to c.defaultPreset.id,
+            // Names are for this phone's own screens; the diagnostic report keeps only the count.
+            "activeMode" to modes.activeId,
+            "modes" to modes.modes.map {
+                mapOf("id" to it.id, "name" to it.name, "icon" to it.icon,
+                    "selectedApps" to it.rules.selectedPackages.sorted(), "calls" to it.rules.calls.enabled)
+            },
             "apps" to c.apps.mapValues { (_, r) -> mapOf("repeatSeconds" to r.repeatSeconds, "enabled" to r.enabled, "preset" to r.preset?.id) },
             "chats" to c.chats.map { (id, chat) ->
                 mapOf("id" to id, "packageName" to chat.packageName, "label" to chat.label, "kind" to chat.kind,

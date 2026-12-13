@@ -5,6 +5,7 @@ import 'chats_page.dart';
 import 'demo_controller.dart';
 import 'keywords_page.dart';
 import 'message_tone_page.dart';
+import 'modes.dart';
 import 'quiet_hours_page.dart';
 import 'settings_section.dart';
 import 'vibration_editor.dart';
@@ -47,6 +48,24 @@ class RulesPanel extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 24),
+        if (hasModes(settings) && settings.activeMode != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 24),
+            child: Card(
+              color: theme.colorScheme.secondaryContainer,
+              child: ListTile(
+                key: const ValueKey('rules-mode'),
+                leading: Icon(modeIcon(settings.activeMode!.icon)),
+                title: Text(
+                  settings.activeMode!.name,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: const Text('Mode on now · Changes apply to it'),
+                trailing: const Text('Switch'),
+                onTap: () => showModeSheet(context, state, perform),
+              ),
+            ),
+          ),
         SettingsSection(
           title: 'What buzzes',
           children: [
@@ -104,6 +123,7 @@ class RulesPanel extends StatelessWidget {
         ),
         SettingsSection(
           title: 'When it stays quiet',
+          footer: hasModes(settings) ? 'Shared by every mode.' : null,
           children: [
             ListTile(
               key: const ValueKey('quiet-hours'),
@@ -127,6 +147,23 @@ class RulesPanel extends StatelessWidget {
                   ? null
                   : (enabled) =>
                         perform(() => state.setOnlyWhileAsleep(enabled)),
+            ),
+          ],
+        ),
+        SettingsSection(
+          title: 'Modes',
+          children: [
+            ListTile(
+              key: const ValueKey('modes-row'),
+              leading: const Icon(Icons.layers_outlined),
+              title: const Text('Modes'),
+              subtitle: RowSummary(
+                hasModes(settings)
+                    ? '${settings.modes.length} modes · ${settings.activeMode?.name ?? ''} is on'
+                    : 'Keep other rules, like “Only family”, to switch to',
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => openModesPage(context, state, perform),
             ),
           ],
         ),

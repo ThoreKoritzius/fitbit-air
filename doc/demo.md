@@ -83,6 +83,7 @@ Stable Flutter keys are part of the demo's test interface:
 | Activity | `activity-tally`, `activity-details` (See all activity), `activity-menu`, `activity-filter-<all\|buzzed\|quiet\|problem>`, `activity-<commandId>-<stage>` |
 | Find my Air | `finder-ring`, `finder-stop-ring`, `finder-ring-left`, `finder-found`, `finder-help`, `finder-diagnostics`, `finder-state`, `finder-trend` |
 | App selection | `app-picker`, `app-search`, `app-<packageName>` |
+| Modes | `home-mode`, `rules-mode`, `modes-row`, `mode-sheet`, `mode-<id>`, `manage-modes`, `mode-switched`, `modes-scroll`, `new-mode`, `mode-menu-<id>`, `mode-editor`, `mode-name`, `mode-icon-<icon>`, `save-mode`, `delete-mode-dialog`, `confirm-delete-mode` |
 | Device/research action | `action-<actionId>` |
 | Saved observation duration | `secure-duration` |
 | Confirm/decline relay stop | `stop-relay-for-operation`, `keep-relay` |
@@ -356,6 +357,32 @@ negative, everything else), with its own consent. Order: apps that are off,
 unsaved chats in restricted apps, muted chats and silence never buzz; then a
 matching keyword decides, then message tone, then the chat, app and default
 vibration. A keyword cannot unmute a muted chat.
+
+## Modes
+
+A mode is a named set of rules, such as "Only family" or "Work". Each mode
+keeps its own apps, chats (and "only saved chats"), keywords, calls, default
+vibration and message tone. Quiet hours, "Only when the screen is off" and
+pauses belong to every mode. One mode is on at a time, and **Rules always shows
+and edits the mode that is on**, so Rules shows what buzzes now.
+
+- With one mode, nothing about modes shows except **Rules → Modes**. Existing
+  settings become one mode called "Everyday".
+- **New mode** copies the mode that's on and switches to it, so nothing changes
+  until you edit it. Names are 1–32 characters and must be unique (ignoring case).
+  You can have up to 8 modes.
+- With two or more modes, Home shows the mode that's on (`home-mode`) and Rules
+  shows it at the top (`rules-mode`). Both open the switcher. A switch applies
+  from the next notification, and you can undo it from the snackbar.
+- Deleting the mode that's on switches to the mode before it. The last mode
+  can't be deleted.
+
+Storage: `relay_rules/config` stays a version 2 document holding the active
+mode's rules and the shared silence. `activeMode` and `modes` add each mode's
+id, name and icon, plus the rules of the modes that are off. So an older app
+version still reads what buzzes now, and broken mode data falls back to the
+active rules as a single mode. Reports carry only `modeCount` and
+`activeModeIndex`, never mode names.
 
 ## Custom notification rules (0.1.4 development)
 

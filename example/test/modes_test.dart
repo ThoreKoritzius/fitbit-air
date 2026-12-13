@@ -1,0 +1,225 @@
+import 'package:fitbit_air_example/demo/app_theme.dart';
+import 'package:fitbit_air_example/demo/demo_controller.dart';
+import 'package:fitbit_air_example/demo/modes.dart';
+import 'package:fitbit_air_example/demo/rules_panel.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+/// A stand-in for the phone's mode store, answering like `RelayRuleStore.status`.
+class _FakePhone {
+  _FakePhone(this.modes, this.active);
+  List<Map<String, Object?>> modes;
+  String active;
+  final calls = <MethodCall>[];
+
+  Map<String, Object?> get status => {
+    'selectedApps': [
+      ...modes.firstWhere((m) => m['id'] == active)['selectedApps']! as List,
+    ],
+    'rules': {'activeMode': active, 'modes': modes, 'defaultPreset': 'single'},
+  };
+
+  Future<Object?> handle(MethodCall call) async {
+    calls.add(call);
+    final args = (call.arguments as Map?) ?? const {};
+    switch (call.method) {
+      case 'switchMode':
+        active = args['id'] as String;
+      case 'createMode':
+        final current = modes.firstWhere((m) => m['id'] == active);
+        final id = 'm${modes.length}';
+        modes = [
+          ...modes,
+          {...current, 'id': id, 'name': args['name'], 'icon': args['icon']},
+        ];
+        active = id;
+      case 'deleteMode':
+        final index = modes.indexWhere((m) => m['id'] == args['id']);
+        if (active == args['id']) {
+          active = modes[index > 0 ? index - 1 : 1]['id']! as String;
+        }
+        modes = [...modes]..removeAt(index);
+    }
+    return call.method == 'status' ? status : null;
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  const device = MethodChannel('fitbit_air');
+  tearDown(() {
+    messenger.setMockMethodCallHandler(DemoController.channel, null);
+    messenger.setMockMethodCallHandler(device, null);
+  });
+
+  Map<String, Object?> mode(
+    String id,
+    String name,
+    List<String> apps, {
+    String icon = 'home',
+    bool calls = false,
+  }) => {
+    'id': id,
+    'name': name,
+    'icon': icon,
+    'selectedApps': apps,
+    'calls': calls,
+  };
+
+  Future<(DemoController, _FakePhone)> setUp(
+    WidgetTester tester,
+    List<Map<String, Object?>> modes, {
+    bool modesPage = false,
+  }) async {
+    final phone = _FakePhone(modes, modes.first['id']! as String);
+    messenger.setMockMethodCallHandler(DemoController.channel, phone.handle);
+    messenger.setMockMethodCallHandler(
+      device,
+      (_) async => <String, Object?>{},
+    );
+    final controller = DemoController()
+      ..apps = [
+        {'packageName': 'com.whatsapp', 'label': 'WhatsApp'},
+        {'packageName': 'com.mail', 'label': 'Mail'},
+      ];
+    addTearDown(controller.dispose);
+    await tester.runAsync(() => controller.refresh(force: true));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: airRelayTheme(Brightness.light),
+        home: modesPage
+            ? ModesPage(controller: controller, perform: (action) => action())
+            : Scaffold(
+                body: AnimatedBuilder(
+                  animation: controller,
+                  builder: (_, _) => RulesPanel(
+                    controller: controller,
+                    perform: (action) => action(),
+                  ),
+                ),
+              ),
+      ),
+    );
+    return (controller, phone);
+  }
+
+  testWidgets('a single mode looks like no modes but can grow into some', (
+    tester,
+  ) async {
+    await setUp(tester, [
+      mode('everyday', 'Everyday', ['com.whatsapp']),
+    ]);
+    expect(find.byKey(const ValueKey('rules-mode')), findsNothing);
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('modes-row')),
+      200,
+    );
+    expect(find.textContaining('Keep other rules'), findsOneWidget);
+    expect(find.text('Shared by every mode.'), findsNothing);
+  });
+
+  testWidgets('Rules names the mode it edits and switches with undo', (
+    tester,
+  ) async {
+    final (controller, phone) = await setUp(tester, [
+      mode('everyday', 'Everyday', ['com.whatsapp', 'com.mail'], calls: true),
+      mode('family', 'Only family', ['com.whatsapp'], icon: 'people'),
+    ]);
+    expect(find.text('Everyday'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('rules-mode')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('mode-sheet')), findsOneWidget);
+    expect(find.text('For WhatsApp, Mail and calls'), findsOneWidget);
+    expect(find.text('For WhatsApp'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('mode-family')));
+    await tester.pumpAndSettle();
+    expect(
+      phone.calls.where((c) => c.method == 'switchMode').single.arguments,
+      {'id': 'family'},
+    );
+    expect(controller.settings.activeMode?.name, 'Only family');
+    expect(find.text('Only family is on'), findsOneWidget);
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(controller.settings.activeModeId, 'everyday');
+  });
+
+  testWidgets('a new mode needs a unique name and copies the one that is on', (
+    tester,
+  ) async {
+    final (controller, phone) = await setUp(tester, [
+      mode('everyday', 'Everyday', ['com.whatsapp']),
+    ], modesPage: true);
+    await tester.tap(find.byKey(const ValueKey('new-mode')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('a copy of Everyday'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('save-mode')));
+    await tester.pump();
+    expect(find.text('Give the mode a name.'), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('mode-name')),
+      ' everyday ',
+    );
+    await tester.tap(find.byKey(const ValueKey('save-mode')));
+    await tester.pump();
+    expect(find.textContaining('already have a mode'), findsOneWidget);
+    expect(phone.calls.where((c) => c.method == 'createMode'), isEmpty);
+
+    await tester.enterText(find.byKey(const ValueKey('mode-name')), ' Work ');
+    await tester.tap(find.byKey(const ValueKey('mode-icon-work')));
+    await tester.tap(find.byKey(const ValueKey('save-mode')));
+    await tester.pumpAndSettle();
+    expect(phone.calls.singleWhere((c) => c.method == 'createMode').arguments, {
+      'name': 'Work',
+      'icon': 'work',
+    });
+    expect(controller.settings.activeMode?.name, 'Work');
+    expect(find.byKey(const ValueKey('mode-editor')), findsNothing);
+  });
+
+  testWidgets('deleting the mode that is on says which one takes over', (
+    tester,
+  ) async {
+    final (controller, phone) = await setUp(tester, [
+      mode('everyday', 'Everyday', ['com.whatsapp']),
+      mode('work', 'Work', ['com.mail']),
+    ], modesPage: true);
+    await controller.switchMode('work');
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('mode-menu-work')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Everyday turns on'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('confirm-delete-mode')));
+    await tester.pumpAndSettle();
+    expect(phone.calls.last.method, 'status');
+    expect(controller.settings.modes.single.name, 'Everyday');
+
+    // The last mode cannot be deleted.
+    await tester.tap(find.byKey(const ValueKey('mode-menu-everyday')));
+    await tester.pumpAndSettle();
+    final delete = tester.widget<PopupMenuItem<String>>(
+      find.widgetWithText(PopupMenuItem<String>, 'Delete'),
+    );
+    expect(delete.enabled, isFalse);
+  });
+
+  testWidgets('the report counts modes but never names them', (tester) async {
+    final (controller, _) = await setUp(tester, [
+      mode('everyday', 'Everyday', ['com.whatsapp']),
+      mode('peter', 'Only Peter', ['com.whatsapp']),
+    ]);
+    await controller.switchMode('peter');
+    final report = controller.exportJson();
+    expect(report, isNot(contains('Only Peter')));
+    expect(report, contains('"modeCount": 2'));
+    expect(report, contains('"activeModeIndex": 1'));
+  });
+}
