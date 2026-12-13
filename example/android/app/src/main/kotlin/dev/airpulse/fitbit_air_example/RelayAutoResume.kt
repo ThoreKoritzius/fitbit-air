@@ -34,7 +34,7 @@ internal object RelayAutoResume {
             setWanted(context, false)
             return false
         }
-        if (RelayRuleStore.read(context).selectedPackages.isEmpty()) return false
+        if (!RelayRuleStore.read(context).buzzesSomething) return false
         return try {
             CalendarRelayService.start(context, resumeReason = reason)
             Log.i(TAG, "relay resumed: $reason")

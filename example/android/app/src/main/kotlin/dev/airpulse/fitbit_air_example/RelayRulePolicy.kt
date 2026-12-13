@@ -132,6 +132,9 @@ internal data class RelayRuleConfig(
 
     val selectedPackages: Set<String> get() = apps.filterValues { it.enabled }.keys
 
+    /** Whether anything can buzz: an app, or phone calls (which ring without any app chosen). */
+    val buzzesSomething: Boolean get() = selectedPackages.isNotEmpty() || calls.enabled
+
     /**
      * Order: app off, unsaved chats in [onlySavedChats] apps and muted chats or apps always stay
      * silent; then a matching [keyword] rule decides, then message [tone], then the

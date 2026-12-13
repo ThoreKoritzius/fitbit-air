@@ -102,11 +102,10 @@ class RelayStatus {
         recovery: RelayRecovery.setup,
       );
     }
-    if (state.selectedApps.isEmpty ||
-        (state.apps.isNotEmpty && state.selectedInstalledAppCount == 0)) {
+    if (!state.buzzesSomething) {
       return const RelayStatus(
-        'Choose your apps',
-        'Select at least one app to receive its notifications.',
+        'Choose what buzzes',
+        'Turn on an app or calls to get buzzes.',
         recovery: RelayRecovery.rules,
       );
     }
