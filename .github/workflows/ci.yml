@@ -87,4 +87,5 @@ jobs:
             adb install --no-streaming -t tests/*-androidTest.apk
             adb shell am instrument -w -e expectedPageSize ${{ matrix.page_size }} -e class 'dev.airpulse.fitbit_air.GoldenGateDescriptorTest#${{ matrix.test }}' dev.airpulse.fitbit_air.core.test/androidx.test.runner.AndroidJUnitRunner | tee result.txt
             grep -F 'OK (1 test)' result.txt
-            adb shell dumpsys activity activities | grep -E '(mResumedActivity|topResumedActivity).*dev.airpulse.airrelay'
+            # One line: the emulator runner runs each line on its own. On failure, show what is in front instead.
+            adb shell dumpsys activity activities | grep -E '(mResumedActivity|topResumedActivity).*dev.airpulse.airrelay' || { echo '--- in front instead'; adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity|mFocusedApp'; echo '--- crashes'; adb logcat -d -b crash; echo '--- activity log'; adb logcat -d | grep -E 'AndroidRuntime|airrelay|ActivityTaskManager|ActivityManager: (Start proc|Killing|Force)|ANR in' | tail -120; exit 1; }
