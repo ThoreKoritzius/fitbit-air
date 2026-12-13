@@ -56,10 +56,15 @@ jobs:
             target: google_apis
             page_size: 4096
             test: loopStartsAndHandlesMessages
+            ram: 3072M
           - api: 35
             target: google_apis_ps16k
             page_size: 16384
             test: loopStartsAndHandlesMessagesWithHighNumberedDescriptors
+            # 3 GB ran out right after boot on the 16 KB-page image: the low-memory killer
+            # killed Air Relay even in the foreground, failing the launch check below.
+            # (API 24 hangs while booting with 4 GB, so it keeps 3 GB.)
+            ram: 4096M
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -79,9 +84,7 @@ jobs:
           api-level: ${{ matrix.api }}
           target: ${{ matrix.target }}
           arch: x86_64
-          # 3 GB ran out right after boot on the 16 KB-page image: the low-memory killer
-          # killed Air Relay even in the foreground, failing the launch check below.
-          ram-size: 4096M
+          ram-size: ${{ matrix.ram }}
           disk-size: 2048M
           script: |
             adb install --no-streaming release/app-release.apk
