@@ -10,16 +10,20 @@ internal data class RelayMode(val id: String, val name: String, val icon: String
     init {
         require(id.matches(ID_PATTERN))
         require(icon in ICONS)
-        require(validName(name)) { "Choose a shorter name" }
+        require(validName(name)) { "Choose another name" }
     }
 
     companion object {
-        const val MAX_NAME = 32
+        /**
+         * A storage bound, not the visible limit: the app limits names to 32 characters as
+         * people see them, and one emoji such as 👨‍👩‍👧‍👦 takes up to 14 UTF-16 units here.
+         */
+        const val MAX_NAME_UNITS = 512
         private val ID_PATTERN = Regex("[A-Za-z0-9-]{1,40}")
         /** Icons the app can draw; an unknown one from a newer version falls back to [DEFAULT_ICON]. */
         val ICONS = setOf("home", "work", "people", "person", "bedtime", "fitness", "car", "mail", "star", "focus")
         const val DEFAULT_ICON = "home"
-        fun validName(name: String) = name == name.trim() && name.length in 1..MAX_NAME && name.none(Char::isISOControl)
+        fun validName(name: String) = name == name.trim() && name.length in 1..MAX_NAME_UNITS && name.none(Char::isISOControl)
     }
 }
 

@@ -127,7 +127,6 @@ class CalendarRelayService : Service() {
     }
 
     private var displayedSilence: String? = null
-    private var displayedMode: String? = null
     private val silenceTick = Runnable { settingsChanged() }
     private val clockReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) { settingsChanged() }
@@ -141,8 +140,7 @@ class CalendarRelayService : Service() {
     }
 
     fun settingsChanged() {
-        val modes = RelayRuleStore.readModes(this)
-        val config = modes.config
+        val config = RelayRuleStore.read(this)
         reminders.refresh(config)
         val packages = config.selectedPackages
         toneEnabled = config.tone.enabled
@@ -156,10 +154,8 @@ class CalendarRelayService : Service() {
         val now = System.currentTimeMillis()
         val reason = config.silence.reason(now)
         if (reason != null) cancelWaiting(reason)
-        val mode = modes.active.name.takeIf { modes.modes.size > 1 }
-        if (ready && (reason != displayedSilence || mode != displayedMode)) {
+        if (ready && reason != displayedSilence) {
             displayedSilence = reason
-            displayedMode = mode
             getSystemService(NotificationManager::class.java).notify(902, buildNotification())
         }
         handler.removeCallbacks(silenceTick)
@@ -174,22 +170,16 @@ class CalendarRelayService : Service() {
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         val stop = PendingIntent.getService(this, 0, Intent(this, CalendarRelayService::class.java).setAction(STOP), flags)
         val open = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java), flags)
-        val modes = RelayRuleStore.readModes(this)
-        val silence = modes.silence.reason(System.currentTimeMillis())
+        val silence = RelayRuleStore.read(this).silence.reason(System.currentTimeMillis())
         val pause = PendingIntent.getService(this, 2, Intent(this, CalendarRelayService::class.java)
             .setAction(if (silence == "paused") RESUME else PAUSE), flags)
-        val text = when(silence) { "paused" -> "Paused · No notification vibrations"; "quiet_hours" -> "Quiet hours · No notification vibrations"; else -> "Listening for your notification rules" }
-        fun build(text: String) = (if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL) else @Suppress("DEPRECATION") Notification.Builder(this))
-            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL) else @Suppress("DEPRECATION") Notification.Builder(this)
+        return builder.setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
             .setContentTitle("Air Relay")
-            .setContentText(text)
+            .setContentText(when(silence) { "paused" -> "Paused · No notification vibrations"; "quiet_hours" -> "Quiet hours · No notification vibrations"; else -> "Listening for your notification rules" })
             .setContentIntent(open).setOngoing(true)
             .addAction(Notification.Action.Builder(null, if (silence == "paused") "Resume" else "Pause 15 min", pause).build())
-            .addAction(Notification.Action.Builder(null, "Stop", stop).build())
-        if (modes.modes.size < 2) return build(text).build()
-        // Mode names can name people, so the lock screen shows the version without it.
-        return build("${modes.active.name} · $text").setVisibility(Notification.VISIBILITY_PRIVATE)
-            .setPublicVersion(build(text).build()).build()
+            .addAction(Notification.Action.Builder(null, "Stop", stop).build()).build()
     }
     private val handler = Handler(Looper.getMainLooper())
     private var waitingForListener = false

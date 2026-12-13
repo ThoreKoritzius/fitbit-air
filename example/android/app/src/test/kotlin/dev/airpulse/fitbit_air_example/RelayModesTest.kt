@@ -75,7 +75,9 @@ class RelayModesTest {
         val modes = base()
         assertThrows(IllegalArgumentException::class.java) { modes.create("a", "", "home") }
         assertThrows(IllegalArgumentException::class.java) { modes.create("a", " Work", "home") }
-        assertThrows(IllegalArgumentException::class.java) { modes.create("a", "x".repeat(33), "home") }
+        assertThrows(IllegalArgumentException::class.java) { modes.create("a", "x".repeat(513), "home") }
+        // 32 emoji as people see them fit, even though each is many UTF-16 units.
+        assertEquals(2, modes.create("a", "👨‍👩‍👧‍👦".repeat(32), "home").modes.size)
         assertThrows(IllegalArgumentException::class.java) { modes.create("a", "everyday", "home") }
         assertThrows(IllegalArgumentException::class.java) { modes.create("a", "Work", "rocket") }
         assertThrows(IllegalArgumentException::class.java) { modes.switchTo("missing") }

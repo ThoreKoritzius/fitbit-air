@@ -83,7 +83,7 @@ Stable Flutter keys are part of the demo's test interface:
 | Activity | `activity-tally`, `activity-details` (See all activity), `activity-menu`, `activity-filter-<all\|buzzed\|quiet\|problem>`, `activity-<commandId>-<stage>` |
 | Find my Air | `finder-ring`, `finder-stop-ring`, `finder-ring-left`, `finder-found`, `finder-help`, `finder-diagnostics`, `finder-state`, `finder-trend` |
 | App selection | `app-picker`, `app-search`, `app-<packageName>` |
-| Modes | `home-mode`, `rules-mode`, `modes-row`, `mode-sheet`, `mode-<id>`, `manage-modes`, `mode-switched`, `modes-scroll`, `new-mode`, `mode-menu-<id>`, `mode-editor`, `mode-name`, `mode-icon-<icon>`, `save-mode`, `delete-mode-dialog`, `confirm-delete-mode` |
+| Modes | `home-mode`, `rules-mode`, `modes-row`, `mode-sheet`, `mode-<id>`, `sheet-new-mode`, `manage-modes`, `mode-switched`, `modes-scroll`, `new-mode`, `mode-menu-<id>`, `mode-editor`, `mode-name`, `mode-icon-<icon>`, `save-mode`, `delete-mode-dialog`, `confirm-delete-mode` |
 | Device/research action | `action-<actionId>` |
 | Saved observation duration | `secure-duration` |
 | Confirm/decline relay stop | `stop-relay-for-operation`, `keep-relay` |
@@ -366,16 +366,29 @@ vibration and message tone. Quiet hours, "Only when the screen is off" and
 pauses belong to every mode. One mode is on at a time, and **Rules always shows
 and edits the mode that is on**, so Rules shows what buzzes now.
 
-- With one mode, nothing about modes shows except **Rules → Modes**. Existing
-  settings become one mode called "Everyday".
-- **New mode** copies the mode that's on and switches to it, so nothing changes
-  until you edit it. Names are 1–32 characters and must be unique (ignoring case).
-  You can have up to 8 modes.
-- With two or more modes, Home shows the mode that's on (`home-mode`) and Rules
-  shows it at the top (`rules-mode`). Both open the switcher. A switch applies
-  from the next notification, and you can undo it from the snackbar.
+- With one mode, nothing about modes shows except **Rules → Modes**
+  (`modes-row`). Existing settings become one mode called "Everyday".
+- **New mode** (`new-mode`, or `sheet-new-mode` in the switcher) opens a sheet
+  that stays above the keyboard. It asks for a name (1–32 characters as people
+  see them, unique ignoring case) and an icon. **Create & customize**
+  (`save-mode`) copies the mode that's on, switches to it and opens Rules for
+  it. The copy changes nothing until you edit it. "Start fresh" is
+  deliberately not offered: a new mode turns on at once, so starting empty
+  would silence the relay until it's set up. You can have up to 8 modes.
+- With two or more modes, Home shows the mode that's on (`home-mode`), and the
+  top of Rules shows it as "Editing this mode" (`rules-mode`). Both open the
+  switcher (`mode-sheet`), which lists each mode with what it lets through
+  ("6 apps · all calls", "3 saved chats · 2 callers", "Calls only"), plus *New
+  mode* and *Manage modes* (`manage-modes`). The Rules → Modes row is then
+  hidden, and the quiet section is titled "Shared across all modes".
+- A switch applies from the next notification. You can undo it from the
+  snackbar while the earlier mode still exists; deleting a mode dismisses the
+  snackbar.
 - Deleting the mode that's on switches to the mode before it. The last mode
   can't be deleted.
+- The relay's notification never shows a mode name, because Android shows
+  notification text on the lock screen unless the user hides sensitive
+  content.
 
 Storage: `relay_rules/config` stays a version 2 document holding the active
 mode's rules and the shared silence. `activeMode` and `modes` add each mode's

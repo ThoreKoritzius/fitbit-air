@@ -11,6 +11,8 @@ import 'settings_section.dart';
 /// time; the Rules tab always shows and edits the one that is on, so what you see
 /// there is what buzzes now. Quiet hours and pauses belong to every mode.
 
+typedef Perform = void Function(Future<void> Function());
+
 IconData modeIcon(String id) => switch (id) {
   'work' => Icons.work_outline,
   'people' => Icons.group_outlined,
@@ -41,10 +43,41 @@ String modeIconLabel(String id) => switch (id) {
 /// Whether the app shows modes at all: a single mode looks like no modes.
 bool hasModes(RelaySettings settings) => settings.modes.length > 1;
 
-/// Switches to [mode] and offers to switch back.
+/// What [mode] lets through, stressing its limits: "6 apps · all calls",
+/// "3 saved chats · 2 callers", "Mail · calls off", "Calls only".
+String modeSummary(DemoController controller, RelayMode mode) {
+  final installed = {for (final app in controller.apps) app['packageName']};
+  Set<String> present(Set<String> packages) => controller.apps.isEmpty
+      ? packages
+      : packages.where(installed.contains).toSet();
+  final open = present(mode.selectedApps.difference(mode.onlySavedApps));
+  final restricted = present(mode.onlySavedApps);
+  final parts = [
+    if (open.length == 1 && controller.apps.isNotEmpty)
+      controller.appLabel(open.single)
+    else if (open.isNotEmpty)
+      '${open.length} ${open.length == 1 ? 'app' : 'apps'}',
+    if (restricted.isNotEmpty)
+      '${mode.savedChats} saved ${mode.savedChats == 1 ? 'chat' : 'chats'}',
+  ];
+  final calls = !mode.calls
+      ? 'calls off'
+      : mode.onlyCallers
+      ? '${mode.callers} ${mode.callers == 1 ? 'caller' : 'callers'}'
+      : 'all calls';
+  if (parts.isEmpty) {
+    if (!mode.calls) return 'Nothing buzzes';
+    return mode.onlyCallers ? 'Calls only · $calls' : 'Calls only';
+  }
+  final text = [...parts, calls].join(' · ');
+  return text[0].toUpperCase() + text.substring(1);
+}
+
+/// Switches to [mode] and offers to switch back while the earlier mode exists.
 Future<void> _switchTo(
   BuildContext context,
   DemoController controller,
+  Perform perform,
   RelayMode mode,
 ) async {
   final messenger = ScaffoldMessenger.of(context);
@@ -64,20 +97,30 @@ Future<void> _switchTo(
             ? null
             : SnackBarAction(
                 label: 'Undo',
-                onPressed: () => controller.switchMode(previous.id),
+                onPressed: () {
+                  // The earlier mode may have been deleted since.
+                  final exists = controller.settings.modes.any(
+                    (m) => m.id == previous.id,
+                  );
+                  if (!exists || controller.changingRelay) return;
+                  perform(() => controller.switchMode(previous.id));
+                },
               ),
       ),
     );
 }
 
-/// The quick switcher, from Home and the top of Rules.
+/// The quick switcher, from Home and the top of Rules. [openRules] shows the
+/// Rules tab, for a new mode opened from Home; Rules itself passes null.
 Future<void> showModeSheet(
   BuildContext context,
   DemoController controller,
-  void Function(Future<void> Function()) perform,
-) => showModalBottomSheet<void>(
+  Perform perform, {
+  VoidCallback? openRules,
+}) => showModalBottomSheet<void>(
   context: context,
   showDragHandle: true,
+  isScrollControlled: true,
   builder: (sheet) => AnimatedBuilder(
     animation: controller,
     builder: (sheet, _) {
@@ -90,7 +133,10 @@ Future<void> showModeSheet(
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
-              child: Text('Mode', style: Theme.of(sheet).textTheme.titleLarge),
+              child: Text(
+                'Switch mode',
+                style: Theme.of(sheet).textTheme.titleLarge,
+              ),
             ),
             for (final mode in settings.modes)
               _ModeTile(
@@ -100,18 +146,37 @@ Future<void> showModeSheet(
                     ? null
                     : () {
                         Navigator.pop(sheet);
-                        perform(() => _switchTo(context, controller, mode));
+                        perform(
+                          () => _switchTo(context, controller, perform, mode),
+                        );
                       },
               ),
             const Divider(indent: 24, endIndent: 24),
+            if (settings.modes.length < RelayModeLimits.maxModes)
+              ListTile(
+                key: const ValueKey('sheet-new-mode'),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+                leading: const Icon(Icons.add),
+                title: const Text('New mode'),
+                onTap: () {
+                  Navigator.pop(sheet);
+                  createMode(context, controller, openRules: openRules);
+                },
+              ),
             ListTile(
               key: const ValueKey('manage-modes'),
               contentPadding: const EdgeInsets.symmetric(horizontal: 24),
-              leading: const Icon(Icons.edit_outlined),
-              title: const Text('Edit modes'),
+              leading: const Icon(Icons.tune),
+              title: const Text('Manage modes'),
+              trailing: const Icon(Icons.chevron_right),
               onTap: () {
                 Navigator.pop(sheet);
-                openModesPage(context, controller, perform);
+                openModesPage(
+                  context,
+                  controller,
+                  perform,
+                  openRules: openRules,
+                );
               },
             ),
           ],
@@ -144,8 +209,8 @@ class _ModeTile extends StatelessWidget {
       leading: Icon(modeIcon(mode.icon)),
       title: Text(mode.name, overflow: TextOverflow.ellipsis),
       subtitle: Text(
-        controller.whatBuzzes(mode.selectedApps, calls: mode.calls),
-        maxLines: 1,
+        modeSummary(controller, mode),
+        maxLines: 2,
         overflow: TextOverflow.ellipsis,
       ),
       trailing:
@@ -158,18 +223,29 @@ class _ModeTile extends StatelessWidget {
 void openModesPage(
   BuildContext context,
   DemoController controller,
-  void Function(Future<void> Function()) perform,
-) => Navigator.of(context).push(
+  Perform perform, {
+  VoidCallback? openRules,
+}) => Navigator.of(context).push(
   MaterialPageRoute<void>(
-    builder: (_) => ModesPage(controller: controller, perform: perform),
+    builder: (_) => ModesPage(
+      controller: controller,
+      perform: perform,
+      openRules: openRules,
+    ),
   ),
 );
 
 /// Every mode: switch, add, rename, delete.
 class ModesPage extends StatelessWidget {
-  const ModesPage({super.key, required this.controller, required this.perform});
+  const ModesPage({
+    super.key,
+    required this.controller,
+    required this.perform,
+    this.openRules,
+  });
   final DemoController controller;
-  final void Function(Future<void> Function()) perform;
+  final Perform perform;
+  final VoidCallback? openRules;
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
@@ -204,7 +280,7 @@ class ModesPage extends StatelessWidget {
                     onTap: busy
                         ? null
                         : () => perform(
-                            () => _switchTo(context, controller, mode),
+                            () => _switchTo(context, controller, perform, mode),
                           ),
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -216,7 +292,7 @@ class ModesPage extends StatelessWidget {
                           tooltip: 'More for ${mode.name}',
                           enabled: !busy,
                           onSelected: (choice) => choice == 'edit'
-                              ? editMode(context, controller, mode: mode)
+                              ? showModeEditor(context, controller, mode: mode)
                               : _delete(context, mode),
                           itemBuilder: (_) => [
                             const PopupMenuItem(
@@ -239,7 +315,7 @@ class ModesPage extends StatelessWidget {
               key: const ValueKey('new-mode'),
               onPressed: busy || full
                   ? null
-                  : () => editMode(context, controller),
+                  : () => createMode(context, controller, openRules: openRules),
               icon: const Icon(Icons.add),
               label: const Text('New mode'),
             ),
@@ -264,6 +340,7 @@ class ModesPage extends StatelessWidget {
     final active = mode.id == settings.activeModeId;
     // The phone switches to the mode before it, or the next one if it was first.
     final next = settings.modes[index > 0 ? index - 1 : 1];
+    final messenger = ScaffoldMessenger.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
@@ -287,19 +364,45 @@ class ModesPage extends StatelessWidget {
         ],
       ),
     );
-    if (confirmed == true) perform(() => controller.deleteMode(mode.id));
+    if (confirmed != true) return;
+    // An Undo offered earlier could point at this mode.
+    messenger.hideCurrentSnackBar();
+    perform(() => controller.deleteMode(mode.id));
   }
 }
 
-/// Names a new mode, a copy of the one that's on, or renames [mode].
-Future<void> editMode(
+/// Creates a mode, a copy of the one that's on, and opens Rules so it can be
+/// customized right away. The copy changes nothing until it is edited.
+Future<void> createMode(
+  BuildContext context,
+  DemoController controller, {
+  VoidCallback? openRules,
+}) async {
+  final navigator = Navigator.of(context);
+  final created = await showModeEditor(context, controller);
+  if (!created) return;
+  navigator.popUntil((route) => route.isFirst);
+  openRules?.call();
+}
+
+/// Names a new mode or renames [mode]; true once saved. A bottom sheet that
+/// stays above the keyboard, with the save button always in view.
+Future<bool> showModeEditor(
   BuildContext context,
   DemoController controller, {
   RelayMode? mode,
-}) => showDialog<void>(
-  context: context,
-  builder: (_) => _ModeEditor(controller: controller, mode: mode),
-);
+}) async =>
+    await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      useSafeArea: true,
+      builder: (sheet) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(sheet).bottom),
+        child: _ModeEditor(controller: controller, mode: mode),
+      ),
+    ) ??
+    false;
 
 class _ModeEditor extends StatefulWidget {
   const _ModeEditor({required this.controller, this.mode});
@@ -342,7 +445,6 @@ class _ModeEditorState extends State<_ModeEditor> {
       _saving = true;
       _error = null;
     });
-    final messenger = ScaffoldMessenger.of(context);
     try {
       final mode = widget.mode;
       if (mode == null) {
@@ -350,18 +452,7 @@ class _ModeEditorState extends State<_ModeEditor> {
       } else {
         await widget.controller.editMode(mode.id, name, _icon);
       }
-      if (!mounted) return;
-      Navigator.pop(context);
-      if (mode == null) {
-        messenger
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            SnackBar(
-              persist: false,
-              content: Text('$name is on. Change its rules in Rules.'),
-            ),
-          );
-      }
+      if (mounted) Navigator.pop(context, true);
     } on PlatformException catch (error) {
       if (mounted) {
         setState(() {
@@ -374,74 +465,73 @@ class _ModeEditorState extends State<_ModeEditor> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final creating = widget.mode == null;
     final current = widget.controller.settings.activeMode?.name;
-    return AlertDialog(
-      key: const ValueKey('mode-editor'),
-      title: Text(creating ? 'New mode' : 'Rename mode'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (creating) ...[
-              Text(
-                current == null
-                    ? 'It starts with your current rules and turns on right away, so nothing changes until you edit it.'
-                    : 'It starts as a copy of $current and turns on right away, so nothing changes until you edit it.',
-              ),
-              const SizedBox(height: 16),
-            ],
-            TextField(
-              key: const ValueKey('mode-name'),
-              controller: _name,
-              autofocus: true,
-              enabled: !_saving,
-              maxLength: RelayModeLimits.maxName,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: InputDecoration(
-                labelText: 'Name',
-                hintText: 'Only family',
-                errorText: _error,
-              ),
-              onSubmitted: (_) => _save(),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 4,
-              runSpacing: 4,
-              children: [
-                for (final icon in RelayModeLimits.icons)
-                  IconButton(
-                    key: ValueKey('mode-icon-$icon'),
-                    isSelected: icon == _icon,
-                    tooltip: modeIconLabel(icon),
-                    onPressed: _saving
-                        ? null
-                        : () => setState(() => _icon = icon),
-                    icon: Icon(modeIcon(icon)),
-                    style: IconButton.styleFrom(
-                      backgroundColor: icon == _icon
-                          ? Theme.of(context).colorScheme.secondaryContainer
-                          : null,
-                    ),
-                  ),
-              ],
-            ),
-          ],
+    Widget icon(String id) => Expanded(
+      child: Center(
+        child: IconButton(
+          key: ValueKey('mode-icon-$id'),
+          isSelected: id == _icon,
+          tooltip: modeIconLabel(id),
+          onPressed: _saving ? null : () => setState(() => _icon = id),
+          icon: Icon(modeIcon(id)),
+          style: IconButton.styleFrom(
+            backgroundColor: id == _icon
+                ? theme.colorScheme.secondaryContainer
+                : null,
+          ),
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: _saving ? null : () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          key: const ValueKey('save-mode'),
-          onPressed: _saving ? null : _save,
-          child: Text(creating ? 'Create' : 'Save'),
-        ),
-      ],
+    );
+    const icons = RelayModeLimits.icons;
+    return SingleChildScrollView(
+      key: const ValueKey('mode-editor'),
+      padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            creating ? 'New mode' : 'Rename mode',
+            style: theme.textTheme.titleLarge,
+          ),
+          if (creating) ...[
+            const SizedBox(height: 4),
+            Text(
+              '${current == null ? 'Starts with your rules' : 'Starts with $current’s rules'}. '
+              'You can customize them next.',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+          const SizedBox(height: 16),
+          TextField(
+            key: const ValueKey('mode-name'),
+            controller: _name,
+            autofocus: true,
+            enabled: !_saving,
+            maxLength: RelayModeLimits.maxName,
+            textCapitalization: TextCapitalization.sentences,
+            textInputAction: TextInputAction.done,
+            decoration: InputDecoration(
+              labelText: 'Name',
+              hintText: 'Only family',
+              errorText: _error,
+            ),
+            onSubmitted: (_) => _save(),
+          ),
+          Row(children: [for (final id in icons.take(5)) icon(id)]),
+          Row(children: [for (final id in icons.skip(5)) icon(id)]),
+          const SizedBox(height: 16),
+          FilledButton(
+            key: const ValueKey('save-mode'),
+            onPressed: _saving ? null : _save,
+            child: Text(creating ? 'Create & customize' : 'Save'),
+          ),
+        ],
+      ),
     );
   }
 }

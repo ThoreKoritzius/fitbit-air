@@ -30,9 +30,9 @@ and the `fitbit_air` Flutter package it is built on.
 
 The app also stores your settings: selected apps, vibration rules, your
 keywords, quiet hours, the names and rules of your modes, and setup progress.
-Mode names are your own words and can name people, so diagnostic reports
-include only how many modes you have, and the relay's notification hides the
-mode name on the lock screen.
+Mode names are your own words and can name people. They appear only inside
+the app: diagnostic reports include only how many modes you have, and the
+relay's notification never shows a mode name.
 
 ## Where data is stored
 

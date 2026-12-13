@@ -60,8 +60,8 @@ class RulesPanel extends StatelessWidget {
                   settings.activeMode!.name,
                   overflow: TextOverflow.ellipsis,
                 ),
-                subtitle: const Text('Mode on now · Changes apply to it'),
-                trailing: const Text('Switch'),
+                subtitle: const Text('Editing this mode'),
+                trailing: const Icon(Icons.unfold_more),
                 onTap: () => showModeSheet(context, state, perform),
               ),
             ),
@@ -122,8 +122,9 @@ class RulesPanel extends StatelessWidget {
           ],
         ),
         SettingsSection(
-          title: 'When it stays quiet',
-          footer: hasModes(settings) ? 'Shared by every mode.' : null,
+          title: hasModes(settings)
+              ? 'Shared across all modes'
+              : 'When it stays quiet',
           children: [
             ListTile(
               key: const ValueKey('quiet-hours'),
@@ -150,23 +151,23 @@ class RulesPanel extends StatelessWidget {
             ),
           ],
         ),
-        SettingsSection(
-          title: 'Modes',
-          children: [
-            ListTile(
-              key: const ValueKey('modes-row'),
-              leading: const Icon(Icons.layers_outlined),
-              title: const Text('Modes'),
-              subtitle: RowSummary(
-                hasModes(settings)
-                    ? '${settings.modes.length} modes · ${settings.activeMode?.name ?? ''} is on'
-                    : 'Keep other rules, like “Only family”, to switch to',
+        // With two or more modes, the card at the top and its switcher manage them.
+        if (!hasModes(settings))
+          SettingsSection(
+            title: 'Modes',
+            children: [
+              ListTile(
+                key: const ValueKey('modes-row'),
+                leading: const Icon(Icons.layers_outlined),
+                title: const Text('Modes'),
+                subtitle: const RowSummary(
+                  'Keep other rules, like “Only family”, to switch to',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => openModesPage(context, state, perform),
               ),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => openModesPage(context, state, perform),
-            ),
-          ],
-        ),
+            ],
+          ),
         Card(
           child: ExpansionTile(
             key: const ValueKey('rules-order'),

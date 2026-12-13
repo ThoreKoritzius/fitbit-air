@@ -193,8 +193,14 @@ internal object RelayRuleStore {
             // Names are for this phone's own screens; the diagnostic report keeps only the count.
             "activeMode" to modes.activeId,
             "modes" to modes.modes.map {
+                val selected = it.rules.selectedPackages
+                // Apps where only saved chats buzz, and how many chats those are, for the summary.
+                val restricted = it.rules.onlySavedChats.intersect(selected)
                 mapOf("id" to it.id, "name" to it.name, "icon" to it.icon,
-                    "selectedApps" to it.rules.selectedPackages.sorted(), "calls" to it.rules.calls.enabled)
+                    "selectedApps" to selected.sorted(), "calls" to it.rules.calls.enabled,
+                    "onlySavedApps" to restricted.sorted(),
+                    "savedChats" to it.rules.chats.values.count { chat -> chat.packageName in restricted },
+                    "onlyCallers" to it.rules.calls.onlyCallers, "callers" to it.rules.calls.callers.size)
             },
             "apps" to c.apps.mapValues { (_, r) -> mapOf("repeatSeconds" to r.repeatSeconds, "enabled" to r.enabled, "preset" to r.preset?.id) },
             "chats" to c.chats.map { (id, chat) ->

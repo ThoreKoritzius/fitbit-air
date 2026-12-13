@@ -1,6 +1,7 @@
 import 'package:fitbit_air_example/demo/app_theme.dart';
 import 'package:fitbit_air_example/demo/demo_controller.dart';
 import 'package:fitbit_air_example/demo/modes.dart';
+import 'package:fitbit_air_example/demo/relay_settings.dart';
 import 'package:fitbit_air_example/demo/rules_panel.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -118,7 +119,21 @@ void main() {
       200,
     );
     expect(find.textContaining('Keep other rules'), findsOneWidget);
-    expect(find.text('Shared by every mode.'), findsNothing);
+    expect(find.text('When it stays quiet'), findsOneWidget);
+  });
+
+  testWidgets('with modes, one card at the top manages them', (tester) async {
+    await setUp(tester, [
+      mode('everyday', 'Everyday', ['com.whatsapp']),
+      mode('work', 'Work', ['com.mail']),
+    ]);
+    expect(find.text('Editing this mode'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Shared across all modes'), 200);
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('rules-order')),
+      200,
+    );
+    expect(find.byKey(const ValueKey('modes-row')), findsNothing);
   });
 
   testWidgets('Rules names the mode it edits and switches with undo', (
@@ -132,8 +147,9 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('rules-mode')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('mode-sheet')), findsOneWidget);
-    expect(find.text('For WhatsApp, Mail and calls'), findsOneWidget);
-    expect(find.text('For WhatsApp'), findsOneWidget);
+    expect(find.text('Switch mode'), findsOneWidget);
+    expect(find.text('2 apps · all calls'), findsOneWidget);
+    expect(find.text('WhatsApp · calls off'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('mode-family')));
     await tester.pumpAndSettle();
@@ -156,7 +172,7 @@ void main() {
     ], modesPage: true);
     await tester.tap(find.byKey(const ValueKey('new-mode')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('a copy of Everyday'), findsOneWidget);
+    expect(find.textContaining('Starts with Everyday’s rules'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('save-mode')));
     await tester.pump();
@@ -181,6 +197,152 @@ void main() {
     });
     expect(controller.settings.activeMode?.name, 'Work');
     expect(find.byKey(const ValueKey('mode-editor')), findsNothing);
+  });
+
+  testWidgets('creating from Rules lands back on Rules, editing the new mode', (
+    tester,
+  ) async {
+    final (controller, _) = await setUp(tester, [
+      mode('everyday', 'Everyday', ['com.whatsapp']),
+    ]);
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('modes-row')),
+      200,
+    );
+    await tester.tap(find.byKey(const ValueKey('modes-row')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('new-mode')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('mode-name')),
+      'Only family',
+    );
+    await tester.tap(find.text('Create & customize'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ModesPage), findsNothing);
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('rules-mode')),
+      -200,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('rules-mode')),
+        matching: find.text('Only family'),
+      ),
+      findsOneWidget,
+    );
+    expect(controller.settings.activeMode?.name, 'Only family');
+  });
+
+  testWidgets('undo never switches to a mode that was deleted', (tester) async {
+    final (controller, phone) = await setUp(tester, [
+      mode('everyday', 'Everyday', ['com.whatsapp']),
+      mode('work', 'Work', ['com.mail']),
+    ], modesPage: true);
+    await tester.tap(find.byKey(const ValueKey('mode-work')));
+    await tester.pumpAndSettle();
+    expect(find.text('Undo'), findsOneWidget);
+    // Deleted elsewhere while the snackbar still shows.
+    await tester.runAsync(() => controller.deleteMode('everyday'));
+    await tester.pump();
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(phone.calls.where((c) => c.method == 'switchMode'), hasLength(1));
+    expect(controller.settings.activeModeId, 'work');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('deleting a mode dismisses an Undo that could point to it', (
+    tester,
+  ) async {
+    await setUp(tester, [
+      mode('everyday', 'Everyday', ['com.whatsapp']),
+      mode('work', 'Work', ['com.mail']),
+    ], modesPage: true);
+    await tester.tap(find.byKey(const ValueKey('mode-work')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('mode-menu-everyday')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('confirm-delete-mode')));
+    await tester.pumpAndSettle();
+    expect(find.text('Undo'), findsNothing);
+  });
+
+  testWidgets('the new-mode sheet fits a narrow phone with the keyboard open', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 740);
+    tester.view.devicePixelRatio = 1;
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    addTearDown(tester.view.reset);
+    await setUp(tester, [
+      mode('everyday', 'Everyday', ['com.whatsapp']),
+    ], modesPage: true);
+    await tester.tap(find.byKey(const ValueKey('new-mode')));
+    await tester.pumpAndSettle();
+    const keyboardTop = 740.0 - 300;
+    for (final icon in RelayModeLimits.icons) {
+      final rect = tester.getRect(find.byKey(ValueKey('mode-icon-$icon')));
+      expect(rect.bottom, lessThanOrEqualTo(keyboardTop), reason: icon);
+      expect(rect.right, lessThanOrEqualTo(360), reason: icon);
+    }
+    final save = tester.getRect(find.byKey(const ValueKey('save-mode')));
+    expect(save.bottom, lessThanOrEqualTo(keyboardTop));
+    expect(tester.takeException(), isNull);
+  });
+
+  test('summaries say what each mode lets through', () {
+    final controller = DemoController()
+      ..apps = [
+        {'packageName': 'com.whatsapp', 'label': 'WhatsApp'},
+        {'packageName': 'com.mail', 'label': 'Mail'},
+        {'packageName': 'com.cal', 'label': 'Calendar'},
+      ];
+    addTearDown(controller.dispose);
+    String of(RelayMode m) => modeSummary(controller, m);
+    expect(
+      of(
+        const RelayMode(
+          id: 'a',
+          name: 'Everyday',
+          selectedApps: {'com.whatsapp', 'com.mail', 'com.cal'},
+          calls: true,
+        ),
+      ),
+      '3 apps · all calls',
+    );
+    expect(
+      of(
+        const RelayMode(
+          id: 'b',
+          name: 'Only family',
+          selectedApps: {'com.whatsapp'},
+          onlySavedApps: {'com.whatsapp'},
+          savedChats: 3,
+          calls: true,
+          onlyCallers: true,
+          callers: 2,
+        ),
+      ),
+      '3 saved chats · 2 callers',
+    );
+    expect(
+      of(
+        const RelayMode(
+          id: 'c',
+          name: 'Work',
+          selectedApps: {'com.mail', 'gone.app'},
+        ),
+      ),
+      'Mail · calls off',
+    );
+    expect(
+      of(const RelayMode(id: 'd', name: 'Sleep', calls: true)),
+      'Calls only',
+    );
+    expect(of(const RelayMode(id: 'e', name: 'Off')), 'Nothing buzzes');
   });
 
   testWidgets('deleting the mode that is on says which one takes over', (

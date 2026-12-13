@@ -282,7 +282,8 @@ class RelayPanel extends StatelessWidget {
             icon: modeIcon(state.settings.activeMode?.icon ?? 'home'),
             label: state.settings.activeMode?.name ?? 'Mode',
             hint: 'Switch mode',
-            onPressed: () => showModeSheet(context, state, perform),
+            onPressed: () =>
+                showModeSheet(context, state, perform, openRules: openRules),
           ),
         ],
         if (!needsSetup) ...[

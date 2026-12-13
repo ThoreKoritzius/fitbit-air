@@ -130,6 +130,10 @@ class RelayMode {
     this.icon = 'home',
     this.selectedApps = const {},
     this.calls = false,
+    this.onlySavedApps = const {},
+    this.savedChats = 0,
+    this.onlyCallers = false,
+    this.callers = 0,
   });
   final String id;
   final String name;
@@ -137,6 +141,14 @@ class RelayMode {
   /// What this mode lets buzz, for its summary.
   final Set<String> selectedApps;
   final bool calls;
+
+  /// Selected apps where only saved chats buzz, and how many chats those are.
+  final Set<String> onlySavedApps;
+  final int savedChats;
+
+  /// Only [callers] picked people ring.
+  final bool onlyCallers;
+  final int callers;
 
   /// One of [RelayModeLimits.icons]; anything else is drawn as `home`.
   final String icon;
@@ -149,6 +161,12 @@ class RelayMode {
       for (final pkg in map['selectedApps'] as List? ?? const []) '$pkg',
     },
     calls: map['calls'] == true,
+    onlySavedApps: {
+      for (final pkg in map['onlySavedApps'] as List? ?? const []) '$pkg',
+    },
+    savedChats: map['savedChats'] as int? ?? 0,
+    onlyCallers: map['onlyCallers'] == true,
+    callers: map['callers'] as int? ?? 0,
   );
 }
 
