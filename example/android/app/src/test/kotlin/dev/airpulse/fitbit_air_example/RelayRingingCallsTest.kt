@@ -99,8 +99,43 @@ class RelayRingingCallsTest {
         assertEquals(RelayCallPolicy.Route.INCOMING, route(0, false, true, true, 1))
         assertEquals(RelayCallPolicy.Route.NONE, route(0, false, false, true, 1))
         assertEquals(RelayCallPolicy.Route.NOT_RINGING, route(2, true, true, true, 2))
+        // Explicit ONGOING or SCREENING clears suppression even without CATEGORY_CALL or active tracking.
+        assertEquals(RelayCallPolicy.Route.NOT_RINGING, route(2, false, false, true, 2))
+        assertEquals(RelayCallPolicy.Route.NOT_RINGING, route(3, false, false, true, 3))
         assertEquals(RelayCallPolicy.Route.NOT_RINGING, route(0, false, true, false, 0))
         assertEquals(RelayCallPolicy.Route.NONE, route(0, false, false, false, 0))
+    }
+
+    @Test fun `category-less ongoing update after audio stop clears suppression for rapid redial`() {
+        var now = 1_000L
+        val calls = RelayRingingCalls(clock = { now })
+        assertNotNull(calls.onIncoming("wa|23", source = RelayRingingCalls.Source.VOIP))
+        calls.onAudioStopped("wa|23")
+        // App posts ONGOING (declaredType=2) without CATEGORY_CALL after audio stop:
+        val route = RelayCallPolicy.route(
+            callType = RelayCallPolicy.ONGOING,
+            isCall = false,
+            tracked = calls.isRinging("wa|23"),
+            callStyle = true,
+            declaredType = RelayCallPolicy.ONGOING,
+        )
+        assertEquals(RelayCallPolicy.Route.NOT_RINGING, route)
+        calls.clearAudioSuppression("wa|23")
+        // Rapid redial reusing the same key within 10 s must ring.
+        now += 500L
+        assertNotNull(calls.onIncoming("wa|23", source = RelayRingingCalls.Source.VOIP))
+    }
+
+    @Test fun `disabled app call is not accepted and must not seed repeat-caller history`() {
+        val repeatCallers = RelayRepeatCallers()
+        val caller = RelayCaller(setOf("Alex"), setOf("tel:+15551234567"))
+        val voipAccepted = RelayCallPolicy.accepts("com.whatsapp", emptySet(), phoneApp = false, appCalls = false)
+        assertFalse(voipAccepted)
+        if (voipAccepted) {
+            repeatCallers.called("wa|1", "com.whatsapp", phoneCall = false, caller = caller, now = 1_000L)
+        }
+        // Regular phone call from the same person within 15 minutes must NOT count as a repeat.
+        assertFalse(repeatCallers.called("phone|1", "com.dialer", phoneCall = true, caller = caller, now = 2_000L))
     }
 
     @Test fun `a ringing call is recognised with or without CallStyle's declared type`() {

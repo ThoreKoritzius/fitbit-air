@@ -411,6 +411,22 @@ void main() {
       ),
       '3 apps · phone calls',
     );
+    expect(
+      of(
+        const RelayMode(
+          id: 'b2',
+          name: 'Family phone only',
+          selectedApps: {'com.whatsapp'},
+          onlySavedApps: {'com.whatsapp'},
+          savedChats: 3,
+          calls: true,
+          appCalls: false,
+          onlyCallers: true,
+          callers: 2,
+        ),
+      ),
+      '3 saved chats · 2 callers · phone only',
+    );
     expect(of(const RelayMode(id: 'e', name: 'Off')), 'Nothing buzzes');
   });
 

@@ -175,8 +175,9 @@ internal object RelayCallPolicy {
         callType == INCOMING -> Route.INCOMING
         // The Phone app or a VoIP app may re-post a ringing call without its call category: the call goes on.
         tracked && stillRinging(callStyle, declaredType) -> Route.INCOMING
-        // A call notification that no longer rings: answered or ended. Other notifications never end a call.
-        isCall || tracked -> Route.NOT_RINGING
+        // Explicit ongoing/screening call updates (even without CATEGORY_CALL or after audio-stop)
+        // or any tracked/call notification that no longer rings: answered or ended.
+        callType == ONGOING || callType == SCREENING || isCall || tracked -> Route.NOT_RINGING
         else -> Route.NONE
     }
 

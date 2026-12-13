@@ -64,6 +64,7 @@ String modeSummary(DemoController controller, RelayMode mode) {
       ? 'calls off'
       : mode.onlyCallers
       ? '${mode.callers} ${mode.callers == 1 ? 'caller' : 'callers'}'
+            '${mode.appCalls ? '' : ' · phone only'}'
       : mode.appCalls
       ? 'all calls'
       : 'phone calls';

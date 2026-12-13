@@ -455,9 +455,10 @@ class CalendarRelayService : Service() {
             isPhone -> RelayRingingCalls.Source.PHONE_APP
             else -> RelayRingingCalls.Source.VOIP
         }
+        val accepted = RelayCallPolicy.accepts(packageName, selectedPackages, isPhone, config.calls.appCalls)
         // Every post, even of a call that rings already, so later posts can name the caller.
-        // In memory only, and only while "repeat callers" is on.
-        val repeat = config.calls.enabled && config.calls.repeatCallers &&
+        // In memory only, and only while "repeat callers" is on and the call source is permitted.
+        val repeat = accepted && config.calls.enabled && config.calls.repeatCallers &&
             repeatCallers.called(key, packageName, isPhone, caller, System.currentTimeMillis())
         val ring = ringingCalls.onIncoming(key, caller, source) ?: run {
             RelayCallSignals.outcome(key, if (ringingCalls.isAudioSuppressed(key)) "audio_stopped" else "still_ringing")
@@ -466,7 +467,7 @@ class CalendarRelayService : Service() {
         val now = System.currentTimeMillis()
         if (postedAt > now || now - postedAt >= 30_000) { RelayCallSignals.outcome(key, "stale"); return }
         val match = config.calls.match() ?: run { RelayCallSignals.outcome(key, "calls_off"); return }
-        if (!RelayCallPolicy.accepts(packageName, selectedPackages, isPhone, config.calls.appCalls)) {
+        if (!accepted) {
             android.util.Log.i("AirRelay", "call from $packageName ignored: app calls off")
             RelayCallSignals.outcome(key, "app_calls_off")
             record(nextId(), packageName, postedAt, "filtered", call = true)
