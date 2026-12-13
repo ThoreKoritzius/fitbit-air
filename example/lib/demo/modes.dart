@@ -98,11 +98,16 @@ Future<void> _switchTo(
             : SnackBarAction(
                 label: 'Undo',
                 onPressed: () {
-                  // The earlier mode may have been deleted since.
-                  final exists = controller.settings.modes.any(
-                    (m) => m.id == previous.id,
-                  );
-                  if (!exists || controller.changingRelay) return;
+                  // Only while nothing changed since: the earlier mode still
+                  // exists and the one switched to is still on (creating a
+                  // mode switches to it).
+                  final settings = controller.settings;
+                  final exists = settings.modes.any((m) => m.id == previous.id);
+                  if (!exists ||
+                      settings.activeModeId != mode.id ||
+                      controller.changingRelay) {
+                    return;
+                  }
                   perform(() => controller.switchMode(previous.id));
                 },
               ),
@@ -379,8 +384,11 @@ Future<void> createMode(
   VoidCallback? openRules,
 }) async {
   final navigator = Navigator.of(context);
+  final messenger = ScaffoldMessenger.of(context);
   final created = await showModeEditor(context, controller);
   if (!created) return;
+  // An Undo from an earlier switch would switch away from the new mode.
+  messenger.hideCurrentSnackBar();
   navigator.popUntil((route) => route.isFirst);
   openRules?.call();
 }
@@ -499,8 +507,9 @@ class _ModeEditorState extends State<_ModeEditor> {
           if (creating) ...[
             const SizedBox(height: 4),
             Text(
-              '${current == null ? 'Starts with your rules' : 'Starts with $current’s rules'}. '
-              'You can customize them next.',
+              current == null
+                  ? 'Copies your rules and switches to your new mode.'
+                  : 'Copies $current’s rules and switches to your new mode.',
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),

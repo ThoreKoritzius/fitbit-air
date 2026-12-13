@@ -87,6 +87,8 @@ void main() {
         {'packageName': 'com.mail', 'label': 'Mail'},
       ];
     addTearDown(controller.dispose);
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
     await tester.runAsync(() => controller.refresh(force: true));
     await tester.pumpWidget(
       MaterialApp(
@@ -99,6 +101,7 @@ void main() {
                   builder: (_, _) => RulesPanel(
                     controller: controller,
                     perform: (action) => action(),
+                    scrollController: scroll,
                   ),
                 ),
               ),
@@ -172,7 +175,10 @@ void main() {
     ], modesPage: true);
     await tester.tap(find.byKey(const ValueKey('new-mode')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Starts with Everyday’s rules'), findsOneWidget);
+    expect(
+      find.text('Copies Everyday’s rules and switches to your new mode.'),
+      findsOneWidget,
+    );
 
     await tester.tap(find.byKey(const ValueKey('save-mode')));
     await tester.pump();
@@ -199,12 +205,16 @@ void main() {
     expect(find.byKey(const ValueKey('mode-editor')), findsNothing);
   });
 
-  testWidgets('creating from Rules lands back on Rules, editing the new mode', (
+  testWidgets('creating from Rules lands at the top, on the new mode', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(360, 620);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     final (controller, _) = await setUp(tester, [
       mode('everyday', 'Everyday', ['com.whatsapp']),
     ]);
+    // The Modes row is at the bottom of Rules.
     await tester.scrollUntilVisible(
       find.byKey(const ValueKey('modes-row')),
       200,
@@ -220,18 +230,54 @@ void main() {
     await tester.tap(find.text('Create & customize'));
     await tester.pumpAndSettle();
     expect(find.byType(ModesPage), findsNothing);
-    await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('rules-mode')),
-      -200,
-    );
+    expect(controller.settings.activeMode?.name, 'Only family');
+    // No scrolling back: the new mode's card and Apps are in view at once.
+    bool inView(Finder finder) {
+      final rect = tester.getRect(finder);
+      return rect.top >= 0 && rect.bottom <= 620;
+    }
+
+    final card = find.byKey(const ValueKey('rules-mode'));
+    expect(inView(card), isTrue);
     expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('rules-mode')),
-        matching: find.text('Only family'),
-      ),
+      find.descendant(of: card, matching: find.text('Only family')),
       findsOneWidget,
     );
-    expect(controller.settings.activeMode?.name, 'Only family');
+    expect(inView(find.byKey(const ValueKey('app-picker'))), isTrue);
+  });
+
+  testWidgets('creating a mode retires an earlier Undo', (tester) async {
+    final (controller, phone) = await setUp(tester, [
+      mode('everyday', 'Everyday', ['com.whatsapp']),
+      mode('work', 'Work', ['com.mail']),
+    ], modesPage: true);
+    await tester.tap(find.byKey(const ValueKey('mode-work')));
+    await tester.pumpAndSettle();
+    expect(find.text('Undo'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('new-mode')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('mode-name')), 'Family');
+    await tester.tap(find.byKey(const ValueKey('save-mode')));
+    await tester.pumpAndSettle();
+    expect(controller.settings.activeMode?.name, 'Family');
+    expect(find.text('Undo'), findsNothing);
+    expect(phone.calls.where((c) => c.method == 'switchMode'), hasLength(1));
+  });
+
+  testWidgets('undo does nothing once another mode is on', (tester) async {
+    final (controller, phone) = await setUp(tester, [
+      mode('everyday', 'Everyday', ['com.whatsapp']),
+      mode('work', 'Work', ['com.mail']),
+    ], modesPage: true);
+    await tester.tap(find.byKey(const ValueKey('mode-work')));
+    await tester.pumpAndSettle();
+    // A mode created elsewhere is on while the snackbar still shows.
+    await tester.runAsync(() => controller.createMode('Family', 'people'));
+    await tester.pump();
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(phone.calls.where((c) => c.method == 'switchMode'), hasLength(1));
+    expect(controller.settings.activeMode?.name, 'Family');
   });
 
   testWidgets('undo never switches to a mode that was deleted', (tester) async {

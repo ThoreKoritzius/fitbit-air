@@ -23,6 +23,13 @@ class RulesPanel extends StatelessWidget {
   final ScrollController? scrollController;
   final void Function(Future<void> Function()) perform;
 
+  /// After creating a mode: the top of Rules, where the new mode's card and
+  /// its apps are, whichever row the user had scrolled to.
+  void _showTop() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    final scroll = scrollController;
+    if (scroll != null && scroll.hasClients) scroll.jumpTo(0);
+  });
+
   @override
   Widget build(BuildContext context) {
     final state = controller;
@@ -62,7 +69,8 @@ class RulesPanel extends StatelessWidget {
                 ),
                 subtitle: const Text('Editing this mode'),
                 trailing: const Icon(Icons.unfold_more),
-                onTap: () => showModeSheet(context, state, perform),
+                onTap: () =>
+                    showModeSheet(context, state, perform, openRules: _showTop),
               ),
             ),
           ),
@@ -164,7 +172,8 @@ class RulesPanel extends StatelessWidget {
                   'Keep other rules, like “Only family”, to switch to',
                 ),
                 trailing: const Icon(Icons.chevron_right),
-                onTap: () => openModesPage(context, state, perform),
+                onTap: () =>
+                    openModesPage(context, state, perform, openRules: _showTop),
               ),
             ],
           ),
