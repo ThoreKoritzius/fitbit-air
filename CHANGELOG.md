@@ -1,4 +1,35 @@
-## Unreleased
+## 0.6.0
+
+Air Relay only; the `fitbit_air` package is not republished.
+
+### Air Relay
+
+- **Modes.** Keep different sets of rules, like "Only family" or "Work", and
+  switch between them with one tap from Home or the top of Rules. Each mode
+  keeps its own apps, chats, keywords, calls, default vibration and message
+  tone; quiet hours and pauses apply to every mode. *Create & customize*
+  starts from a copy of the mode that's on and opens Rules for it, and Rules
+  always shows the mode that's on. The switcher says what each mode lets
+  through ("3 saved chats · 2 callers", "Calls only"). With one mode the app
+  looks as before; your settings become a mode called "Everyday". Mode names
+  stay in the app: reports carry only how many there are, and the relay's
+  notification never shows them.
+- **A quicker setup.** The apps step asks "What should buzz your Air?": a
+  switch for incoming calls comes first, and one switch turns on all
+  suggested apps. The last step shows a few things Rules can do.
+- **WhatsApp and other app calls ring.** Calls from WhatsApp, Signal,
+  Telegram and other calling apps now ring your Air, even when those apps are
+  muted for messages. Turn off *Include app calls* under Incoming calls to
+  ring only for phone (SIM) calls. On Android 12 and later the ringing stops
+  as soon as an app call is answered or ends.
+- **Fixed: Select all after a search** turned on every app on the phone. It
+  now changes only the apps the search shows, in setup and on Rules → Apps.
+- **Fixed: calls alone.** With every app off and calls on, setup couldn't
+  finish, Air Relay refused to start, and it didn't come back after a
+  restart. Calls on their own now count.
+- **Fixed: controls flashed on every change.** Switches now flip at once
+  instead of the whole screen dimming for a moment while a setting saves;
+  a failed save sets the switch back.
 
 ### Build
 
