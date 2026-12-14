@@ -38,4 +38,10 @@ class AirLinkResetTest {
         assertEquals(AirLinkReset.WarmStep.SKIP, AirLinkReset.warmLinkStep(true, true, 0))
         assertEquals(AirLinkReset.WarmStep.SKIP, AirLinkReset.warmLinkStep(false, false, 1_000))
     }
+
+    @Test fun releaseWindowOutlastsSamsungFourSecondGattIdleTimeout() {
+        // Samsung's Bluetooth stack starts a 4 s idle timer when the last GATT client disconnects;
+        // reconnecting sooner cancels it and keeps the stale ACL open.
+        assertTrue(AirLinkReset.RELEASE_MS > 4_000L)
+    }
 }

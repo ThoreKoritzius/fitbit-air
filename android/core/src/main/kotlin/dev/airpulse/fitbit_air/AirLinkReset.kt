@@ -8,9 +8,12 @@ package dev.airpulse.fitbit_air
  * timeouts, Android kept the Air "connected" while nothing reached either
  * end, for Air Relay and Google Health alike, for over half an hour. A
  * fresh GATT client rides the same stale link, so reconnecting did not help;
- * switching Bluetooth off and on did. Android drops an LE link about a
- * second after its last client lets go, so letting go for [RELEASE_MS]
- * forces a new link (unless another app still holds it).
+ * switching Bluetooth off and on did. AOSP drops an LE link about a second
+ * after its last client lets go, but Samsung's Bluetooth stack (observed on
+ * Galaxy S24 Ultra / SM-S928B, Android 17) starts a 4-second link idle timer
+ * (`gatt_set_idle_timeout: idle_timeout=4`). Letting go for [RELEASE_MS]
+ * clears that timer with margin so the stale ACL actually closes (unless
+ * another app still holds it).
  *
  * When Google Health is the reason a handshake stalls, the Air does answer
  * (its replies race ours), so a silent Air is reported as
@@ -18,8 +21,8 @@ package dev.airpulse.fitbit_air
  * once the link is new.
  */
 internal object AirLinkReset {
-    /** Long enough for Android to tear the link down after the last client. */
-    const val RELEASE_MS = 2_500L
+    /** Long enough for Android (including Samsung's 4 s idle timer) to tear the link down. */
+    const val RELEASE_MS = 5_500L
 
     /** The failure for a handshake that never completed, given what the Air sent back. */
     fun handshakeFailure(packetsFromAir: Int): String =
