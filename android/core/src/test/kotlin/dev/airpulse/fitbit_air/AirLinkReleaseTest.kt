@@ -43,6 +43,54 @@ class AirLinkReleaseTest {
         assertEquals(0, heard)
     }
 
+    @Test fun `aclDisconnected shortens an active release and wakes only shorten listeners`() {
+        val begun = mutableListOf<String>()
+        val shortened = mutableListOf<Pair<String, Long>>()
+        AirLinkRelease.addListener { address, _ -> begun += address }
+        AirLinkRelease.addShortenListener { address, until -> shortened += address to until }
+
+        AirLinkRelease.begin(air, nowMillis = 10_000)
+        assertEquals(listOf(air), begun)
+        assertTrue(shortened.isEmpty())
+
+        // Samsung ACL drops at +4 s: deadline moves from 20_000 to 14_500.
+        val expected = 14_000L + AirLinkReset.POST_DISCONNECT_SETTLE_MS
+        assertEquals(expected, AirLinkRelease.aclDisconnected(air, nowMillis = 14_000))
+        assertEquals(AirLinkReset.POST_DISCONNECT_SETTLE_MS, AirLinkRelease.remaining(air, 14_000))
+        assertEquals(0L, AirLinkRelease.remaining(air, expected))
+        // Shorten listeners woke up; begin listeners were NOT fired again (monitors don't abort).
+        assertEquals(listOf(air), begun)
+        assertEquals(listOf(air to expected), shortened)
+    }
+
+    @Test fun `aclDisconnected enforces MIN_RELEASE_MS and ignores unknown or late addresses`() {
+        AirLinkRelease.begin(air, nowMillis = 10_000)
+        // Immediate disconnect (50 ms later) still holds for MIN_RELEASE_MS.
+        val expectedMin = 10_000L + AirLinkReset.MIN_RELEASE_MS
+        assertEquals(expectedMin, AirLinkRelease.aclDisconnected(air, nowMillis = 10_050))
+        assertEquals(expectedMin - 10_050, AirLinkRelease.remaining(air, 10_050))
+        // Unknown device or duplicate late disconnect does nothing.
+        assertNull(AirLinkRelease.aclDisconnected(other, nowMillis = 10_100))
+        assertNull(AirLinkRelease.aclDisconnected(air, nowMillis = expectedMin - 100))
+    }
+
+    @Test fun `deferredStart reschedule moves the timer earlier while preserving cancel`() {
+        val reply = Reply()
+        var started = 0
+        deferred.defer(FitbitAirClient.Operation.ReadBattery, 10_000, reply) { started++ }
+        assertEquals(listOf(10_000L), scheduler.posted.map { it.first })
+
+        assertTrue(deferred.reschedule(500))
+        assertEquals(listOf(500L), scheduler.posted.map { it.first })
+
+        // Cancelling after reschedule still prevents execution and answers once.
+        assertTrue(deferred.cancel("CANCELLED", "Stopped."))
+        assertTrue(scheduler.posted.isEmpty())
+        scheduler.advancePastCooldown()
+        assertEquals(0, started)
+        assertEquals(listOf("CANCELLED"), reply.answers)
+    }
+
     /** A handler stand-in: runnables run only when the test advances it. */
     private class FakeScheduler {
         val posted = mutableListOf<Pair<Long, Runnable>>()

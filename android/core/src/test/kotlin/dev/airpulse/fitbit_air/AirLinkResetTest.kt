@@ -43,5 +43,32 @@ class AirLinkResetTest {
         // Samsung's Bluetooth stack starts a 4 s idle timer when the last GATT client disconnects;
         // reconnecting sooner cancels it and keeps the stale ACL open.
         assertTrue(AirLinkReset.RELEASE_MS > 4_000L)
+        assertTrue(AirLinkReset.MIN_RELEASE_MS in 500L..AirLinkReset.RELEASE_MS)
+        assertTrue(AirLinkReset.POST_DISCONNECT_SETTLE_MS > 0L)
+    }
+
+    @Test fun shortenedDeadlineHonorsSettleMinimumAndCeiling() {
+        val start = 10_000L
+        val ceiling = start + AirLinkReset.RELEASE_MS
+        // Pixel (~1 s idle timer): settles 500 ms after the ACL drops.
+        assertEquals(
+            11_000L + AirLinkReset.POST_DISCONNECT_SETTLE_MS,
+            AirLinkReset.shortenedDeadline(start, disconnectedAtMillis = 11_000L, ceiling),
+        )
+        // Samsung (~4 s idle timer): settles 500 ms after the ACL drops.
+        assertEquals(
+            14_000L + AirLinkReset.POST_DISCONNECT_SETTLE_MS,
+            AirLinkReset.shortenedDeadline(start, disconnectedAtMillis = 14_000L, ceiling),
+        )
+        // Immediate or already-down ACL: lower bound MIN_RELEASE_MS still holds.
+        assertEquals(
+            start + AirLinkReset.MIN_RELEASE_MS,
+            AirLinkReset.shortenedDeadline(start, disconnectedAtMillis = start + 50L, ceiling),
+        )
+        // Disconnect near the ceiling never extends past the existing deadline.
+        assertEquals(
+            ceiling,
+            AirLinkReset.shortenedDeadline(start, disconnectedAtMillis = ceiling - 100L, ceiling),
+        )
     }
 }

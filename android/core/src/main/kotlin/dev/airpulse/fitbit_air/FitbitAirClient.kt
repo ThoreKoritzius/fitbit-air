@@ -92,10 +92,21 @@ internal class FitbitAirClient(context: Context) {
     private val deferredStart by lazy {
         AirDeferredStart<Operation>({ delay, run -> handler.postDelayed(run, delay) }, handler::removeCallbacks)
     }
+    /** Address of the operation currently waiting in [deferredStart], if any. */
+    private var deferredStartAddress: String? = null
     /** The warm link's reconnect, scheduled for when a release ends. */
     private var warmAfterRelease: Runnable? = null
+    /** Address [warmAfterRelease] is waiting on, if any. */
+    private var warmAfterReleaseAddress: String? = null
+    /** One-shot ACL disconnect watcher active while this client is releasing the Air's link. */
+    private var releaseAclReceiver: BroadcastReceiver? = null
+    private var releaseAclTimeout: Runnable? = null
     /** Another client (or this one) released the Air's link: drop the idle warm link too. */
     private val releaseListener = AirLinkRelease.Listener { address, _ -> handler.post { onLinkRelease(address) } }
+    /** The OS tore down a released ACL early: wake any waiting warm link or operation. */
+    private val releaseShortenListener = AirLinkRelease.ShortenListener { address, _ ->
+        handler.post { onLinkReleaseShortened(address) }
+    }
     /** The current operation found the Air silent: let go of its link completely afterwards. */
     private var releaseLink = false
     private var warmSilenceCheck: Runnable? = null
@@ -506,9 +517,13 @@ internal class FitbitAirClient(context: Context) {
         if (closed) return
         closed = true
         deferredStart.cancel("CANCELLED", "Fitbit Air client is closed.")
+        deferredStartAddress = null
         AirLinkRelease.removeListener(releaseListener)
+        AirLinkRelease.removeShortenListener(releaseShortenListener)
+        stopReleaseAclWatch()
         warmAfterRelease?.let(handler::removeCallbacks)
         warmAfterRelease = null
+        warmAfterReleaseAddress = null
         cancelFinder()
         cancelConnection()
         cancelChannelActivity()
@@ -623,9 +638,12 @@ internal class FitbitAirClient(context: Context) {
         val wait = AirLinkRelease.remaining(address, SystemClock.elapsedRealtime())
         if (wait > 0) {
             val capturedAddress = address
+            deferredStartAddress = capturedAddress
+            AirLinkRelease.addShortenListener(releaseShortenListener)
             // The permission is checked again when it resumes: revoked meanwhile, the
             // command gets BLUETOOTH_PERMISSION once instead of a crash.
             deferredStart.defer(operation, wait, result) {
+                deferredStartAddress = null
                 withBluetoothPermission(result) {
                     startOperation(result, operation, capturedAddress, requireBonded = requireBonded)
                 }
@@ -900,6 +918,7 @@ internal class FitbitAirClient(context: Context) {
     private fun startWarmLink(device: BluetoothDevice) {
         warmLinkWanted = true
         AirLinkRelease.addListener(releaseListener)
+        AirLinkRelease.addShortenListener(releaseShortenListener)
         val step = AirLinkReset.warmLinkStep(wanted = true, operationRunning = false,
             releaseRemainingMillis = AirLinkRelease.remaining(device.address, SystemClock.elapsedRealtime()))
         if (step == AirLinkReset.WarmStep.WAIT) {
@@ -999,9 +1018,11 @@ internal class FitbitAirClient(context: Context) {
     /** Reconnects the warm link once the release of [address] has ended. */
     private fun warmLinkAfterRelease(address: String) {
         warmAfterRelease?.let(handler::removeCallbacks)
+        warmAfterReleaseAddress = address
         val wait = AirLinkRelease.remaining(address, SystemClock.elapsedRealtime())
         warmAfterRelease = Runnable {
             warmAfterRelease = null
+            warmAfterReleaseAddress = null
             if (warmLink == null) rebuildWarmLink("after_release")
         }.also { handler.postDelayed(it, maxOf(wait, 1L)) }
     }
@@ -1012,6 +1033,90 @@ internal class FitbitAirClient(context: Context) {
         warmLink?.close()
         warmLink = null
         if (warmLinkWanted) warmLinkAfterRelease(address)
+    }
+
+    /** The OS tore down [address]'s ACL early: reschedule any waiting warm link or operation. */
+    private fun onLinkReleaseShortened(address: String) {
+        if (closed) return
+        val wait = maxOf(AirLinkRelease.remaining(address, SystemClock.elapsedRealtime()), 1L)
+        if (warmAfterRelease != null && warmAfterReleaseAddress == address) {
+            warmLinkAfterRelease(address)
+        }
+        if (deferredStart.isWaiting && deferredStartAddress == address) {
+            deferredStart.reschedule(wait)
+        }
+    }
+
+    /**
+     * Watches for `ACTION_ACL_DISCONNECTED` (or Bluetooth off) during a link release so
+     * recovery finishes right after the OS tears the ACL down on any OEM, instead of
+     * guessing the stack's idle timer. Always bounded by [AirLinkReset.RELEASE_MS].
+     */
+    @SuppressLint("MissingPermission")
+    private fun watchReleaseAclDisconnect(device: BluetoothDevice) {
+        stopReleaseAclWatch()
+        val address = device.address
+        if (!AirConnectionWatcher.isConnected(appContext, device)) {
+            AirLinkRelease.aclDisconnected(address, SystemClock.elapsedRealtime())
+            AirTransportDiagnostics.recordLinkRecovery("release_acl_already_down")
+            return
+        }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                val dropped = when (intent.action) {
+                    BluetoothAdapter.ACTION_STATE_CHANGED -> {
+                        val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
+                        state == BluetoothAdapter.STATE_TURNING_OFF || state == BluetoothAdapter.STATE_OFF
+                    }
+                    BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
+                        val changed = if (Build.VERSION.SDK_INT >= 33) {
+                            intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+                        } else {
+                            @Suppress("DEPRECATION") intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+                        }
+                        changed?.address == address
+                    }
+                    else -> false
+                }
+                if (!dropped) return
+                handler.post {
+                    if (releaseAclReceiver !== this) return@post
+                    stopReleaseAclWatch()
+                    android.util.Log.d("FitbitAir", "link release: ACL disconnected")
+                    AirTransportDiagnostics.recordLinkRecovery("release_acl_dropped")
+                    AirLinkRelease.aclDisconnected(address, SystemClock.elapsedRealtime())
+                }
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+            addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                appContext.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+            } else {
+                appContext.registerReceiver(receiver, filter)
+            }
+        } catch (_: RuntimeException) {
+            return
+        }
+        releaseAclReceiver = receiver
+        val timeout = Runnable {
+            if (releaseAclReceiver !== receiver) return@Runnable
+            stopReleaseAclWatch()
+            android.util.Log.d("FitbitAir", "link release: timed out waiting for ACL disconnect")
+            AirTransportDiagnostics.recordLinkRecovery("release_timed_out")
+        }
+        releaseAclTimeout = timeout
+        handler.postDelayed(timeout, AirLinkReset.RELEASE_MS)
+    }
+
+    private fun stopReleaseAclWatch() {
+        releaseAclTimeout?.let(handler::removeCallbacks)
+        releaseAclTimeout = null
+        releaseAclReceiver?.let { runCatching { appContext.unregisterReceiver(it) } }
+        releaseAclReceiver = null
     }
 
     /** Cancels any pending warm-link rebuild timer from a previous link instance. */
@@ -2090,8 +2195,11 @@ internal class FitbitAirClient(context: Context) {
             // Android drops the link and the next connection gets a new one.
             releaseLink = false
             if (warmLink != null) { warmLink?.close(); warmLink = null }
-            val address = closingGatt?.device?.address ?: findBondedAir()?.address
-            if (address != null) AirLinkRelease.begin(address, SystemClock.elapsedRealtime())
+            val device = closingGatt?.device ?: findBondedAir()
+            if (device != null) {
+                AirLinkRelease.begin(device.address, SystemClock.elapsedRealtime())
+                watchReleaseAclDisconnect(device)
+            }
             AirTransportDiagnostics.recordLinkRecovery("released_silent")
             trace.note("link", "released")
         }

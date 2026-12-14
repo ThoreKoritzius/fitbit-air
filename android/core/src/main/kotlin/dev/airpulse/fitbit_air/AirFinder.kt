@@ -32,6 +32,13 @@ internal class AirFinder(
             emit("searching")
         }
     }
+    /** Wakes up sooner when the OS finishes tearing down the released ACL. */
+    private val shortenListener = AirLinkRelease.ShortenListener { address, untilMillis ->
+        handler.post {
+            if (closed || address != device.address) return@post
+            nextAttempt = minOf(nextAttempt, untilMillis)
+        }
+    }
     private val tick = object : Runnable {
         override fun run() {
             if (closed) return
@@ -110,6 +117,7 @@ internal class AirFinder(
 
     fun start() {
         AirLinkRelease.addListener(releaseListener)
+        AirLinkRelease.addShortenListener(shortenListener)
         emit("searching")
         handler.post(tick)
     }
@@ -140,6 +148,7 @@ internal class AirFinder(
     fun close() {
         closed = true
         AirLinkRelease.removeListener(releaseListener)
+        AirLinkRelease.removeShortenListener(shortenListener)
         handler.removeCallbacks(tick)
         reset()
     }

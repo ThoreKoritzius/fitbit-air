@@ -4,12 +4,14 @@ Air Relay only; the `fitbit_air` package is not republished.
 
 ### Air Relay
 
-- **Fixed: silent Bluetooth link recovery on Samsung phones.** When the Air
-  stopped replying on a stale Bluetooth link after a disconnect, Air Relay let
-  go of the link for 2.5 seconds before reconnecting — shorter than Samsung's
-  4-second Bluetooth idle timeout, which cancelled the teardown and kept alerts
-  failing as *Not confirmed*. Air Relay now holds off for 5.5 seconds so the
-  stale link closes and a fresh one takes over.
+- **Fixed: silent Bluetooth link recovery on Samsung and other phones.** When
+  the Air stopped replying on a stale Bluetooth link after a disconnect, Air
+  Relay let go of the link for a fixed 2.5 seconds before reconnecting —
+  shorter than Samsung's 4-second Bluetooth idle timeout, which cancelled the
+  teardown and kept alerts failing as *Not confirmed*. Air Relay now waits for
+  Android's actual ACL disconnect broadcast (with a 1-second minimum hold, a
+  brief settle window, and a 10-second cap) so recovery works across phone
+  manufacturers without adding unnecessary delay on faster stacks.
 
 ## 0.6.0
 
