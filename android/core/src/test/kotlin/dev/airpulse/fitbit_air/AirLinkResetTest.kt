@@ -50,17 +50,17 @@ class AirLinkResetTest {
     @Test fun shortenedDeadlineHonorsSettleMinimumAndCeiling() {
         val start = 10_000L
         val ceiling = start + AirLinkReset.RELEASE_MS
-        // Pixel (~1 s idle timer): settles 500 ms after the ACL drops.
+        // Pixel (~1 s idle timer): lower bound MIN_RELEASE_MS (2.5 s) keeps the proven baseline.
         assertEquals(
-            11_000L + AirLinkReset.POST_DISCONNECT_SETTLE_MS,
+            start + AirLinkReset.MIN_RELEASE_MS,
             AirLinkReset.shortenedDeadline(start, disconnectedAtMillis = 11_000L, ceiling),
         )
-        // Samsung (~4 s idle timer): settles 500 ms after the ACL drops.
+        // Samsung (~4 s idle timer): settles 500 ms after the ACL drops (4.5 s).
         assertEquals(
             14_000L + AirLinkReset.POST_DISCONNECT_SETTLE_MS,
             AirLinkReset.shortenedDeadline(start, disconnectedAtMillis = 14_000L, ceiling),
         )
-        // Immediate or already-down ACL: lower bound MIN_RELEASE_MS still holds.
+        // Immediate disconnect: lower bound MIN_RELEASE_MS still holds.
         assertEquals(
             start + AirLinkReset.MIN_RELEASE_MS,
             AirLinkReset.shortenedDeadline(start, disconnectedAtMillis = start + 50L, ceiling),

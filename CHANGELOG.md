@@ -9,9 +9,9 @@ Air Relay only; the `fitbit_air` package is not republished.
   Relay let go of the link for a fixed 2.5 seconds before reconnecting —
   shorter than Samsung's 4-second Bluetooth idle timeout, which cancelled the
   teardown and kept alerts failing as *Not confirmed*. Air Relay now waits for
-  Android's actual ACL disconnect broadcast (with a 1-second minimum hold, a
+  Android's actual ACL disconnect broadcast (with a 2.5-second minimum hold, a
   brief settle window, and a 10-second cap) so recovery works across phone
-  manufacturers without adding unnecessary delay on faster stacks.
+  manufacturers without regressing faster stacks.
 
 ## 0.6.0
 

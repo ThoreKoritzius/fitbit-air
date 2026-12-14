@@ -28,8 +28,8 @@ internal object AirLinkReset {
     /** Ceiling when waiting for the OS to tear down a stale LE link (or if another app holds it). */
     const val RELEASE_MS = 10_000L
 
-    /** Minimum hold even if the ACL is already down or drops immediately. */
-    const val MIN_RELEASE_MS = 1_000L
+    /** Minimum hold (matches the proven 2.5 s baseline) even if the ACL drops earlier. */
+    const val MIN_RELEASE_MS = 2_500L
 
     /** Brief settle after `ACTION_ACL_DISCONNECTED` before opening a fresh GATT connection. */
     const val POST_DISCONNECT_SETTLE_MS = 500L

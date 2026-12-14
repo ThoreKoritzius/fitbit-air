@@ -1056,11 +1056,9 @@ internal class FitbitAirClient(context: Context) {
     private fun watchReleaseAclDisconnect(device: BluetoothDevice) {
         stopReleaseAclWatch()
         val address = device.address
-        if (!AirConnectionWatcher.isConnected(appContext, device)) {
-            AirLinkRelease.aclDisconnected(address, SystemClock.elapsedRealtime())
-            AirTransportDiagnostics.recordLinkRecovery("release_acl_already_down")
-            return
-        }
+        // Always wait for the actual ACTION_ACL_DISCONNECTED broadcast rather than
+        // short-circuiting on BluetoothManager.getConnectionState(GATT), which can
+        // report DISCONNECTED while the underlying LE ACL is still in an OEM idle timer.
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 val dropped = when (intent.action) {
