@@ -161,6 +161,45 @@ internal class AirDeferredStart<T : Any>(
     }
 }
 
+/** A monitor waiting to connect. Recheck the live deadline on every wakeup. */
+internal class AirMonitorWait(
+    private val now: () -> Long,
+    private val schedule: (Runnable, Long) -> Unit,
+    private val cancel: (Runnable) -> Unit,
+    private val post: (Runnable) -> Unit,
+) {
+    private var pending: Runnable? = null
+    private var listener: AirLinkRelease.ShortenListener? = null
+
+    fun start(address: String, connect: () -> Unit) {
+        stop()
+        val check = object : Runnable {
+            override fun run() {
+                if (pending !== this) return
+                cancel(this)
+                val wait = AirLinkRelease.remaining(address, now())
+                if (wait > 0) schedule(this, wait)
+                else {
+                    stop()
+                    connect()
+                }
+            }
+        }
+        pending = check
+        listener = AirLinkRelease.ShortenListener { changed, _ ->
+            if (changed == address) post(check)
+        }.also(AirLinkRelease::addShortenListener)
+        check.run()
+    }
+
+    fun stop() {
+        listener?.let(AirLinkRelease::removeShortenListener)
+        listener = null
+        pending?.let(cancel)
+        pending = null
+    }
+}
+
 /**
  * Opens a monitor's own connection to the Air. It can run later from a timer
  * (after a link release, [AirLinkRelease]) where no caller catches anything,
@@ -200,12 +239,15 @@ internal object AirBluetoothService {
             generateSequence<Class<*>>(cause.javaClass) { it.superclass }.any { it.name in names }
         }
 
-    /** Runs [action]; a dead Bluetooth service calls [onDeath] instead of crashing. Anything else is rethrown. */
+    /** Permission can disappear between a successful check and the next Bluetooth call. */
+    fun unavailable(error: Throwable): Boolean = error is SecurityException || died(error)
+
+    /** Only handle loss of Bluetooth access. Surface unrelated programming errors. */
     inline fun guard(onDeath: (Throwable) -> Unit, action: () -> Unit) {
         try {
             action()
         } catch (error: RuntimeException) {
-            if (died(error)) onDeath(error) else throw error
+            if (unavailable(error)) onDeath(error) else throw error
         }
     }
 }

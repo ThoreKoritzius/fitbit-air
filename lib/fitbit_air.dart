@@ -259,12 +259,19 @@ class FitbitAir {
   /// `AIR_NO_REPLY` if nothing was sent yet (safe to retry) or
   /// `HAPTIC_UNCONFIRMED` if the pulse may already have happened (do not
   /// retry). Both are [AirFailureKind.temporary].
-  static Future<TapResult> tap({HapticIntensity? intensity}) async =>
-      TapResult.fromMap(
-        await _invokeMap('tap', {
-          if (intensity != null) 'intensity': intensity.wireValue,
-        }),
-      );
+  ///
+  /// With [expiresAt], Android rejects an expired command before the first
+  /// write with `COMMAND_EXPIRED`. Verification and restoration still finish.
+  static Future<TapResult> tap({
+    HapticIntensity? intensity,
+    DateTime? expiresAt,
+  }) async => TapResult.fromMap(
+    await _invokeMap('tap', {
+      if (expiresAt != null)
+        'expiresAtMillis': expiresAt.millisecondsSinceEpoch,
+      if (intensity != null) 'intensity': intensity.wireValue,
+    }),
+  );
 
   /// Pulses repeatedly at one strength until [stopRing], [maximum], or a lost
   /// link ends it, then restores the wearer's own strength.
@@ -322,16 +329,34 @@ class FitbitAir {
   /// normally alternate between low and high. Google Health may independently
   /// reconcile its stored setting later. Prefer [tap] for one pulse that keeps
   /// the wearer's strength.
-  static Future<HapticChangeResult> pulse() async =>
-      HapticChangeResult.fromMap(await _invokeMap('pulse'));
+  ///
+  /// With [expiresAt], Android rejects an expired command before the first
+  /// write with `COMMAND_EXPIRED`. Verification and restoration still finish.
+  static Future<HapticChangeResult> pulse({DateTime? expiresAt}) async =>
+      HapticChangeResult.fromMap(
+        await _invokeMap(
+          'pulse',
+          expiresAt == null
+              ? null
+              : {'expiresAtMillis': expiresAt.millisecondsSinceEpoch},
+        ),
+      );
 
   /// Sends a short, bounded haptic test and restores the previous intensity.
   ///
   /// Requires the Air to be paired with Google Health on this same phone.
   /// Throws [FitbitAirException] when Bluetooth permission, connection,
   /// transport negotiation, or the setting restore/verification fails.
-  static Future<VibrationResult> vibrate() async {
-    final result = await _invokeMap('vibrate');
+  ///
+  /// With [expiresAt], Android rejects an expired command before the first
+  /// write with `COMMAND_EXPIRED`. Verification and restoration still finish.
+  static Future<VibrationResult> vibrate({DateTime? expiresAt}) async {
+    final result = await _invokeMap(
+      'vibrate',
+      expiresAt == null
+          ? null
+          : {'expiresAtMillis': expiresAt.millisecondsSinceEpoch},
+    );
     return VibrationResult.fromMap(result);
   }
 

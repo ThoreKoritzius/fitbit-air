@@ -10,15 +10,18 @@ Air Relay only; the `fitbit_air` package is not republished.
   shorter than Samsung's 4-second Bluetooth idle timeout, which cancelled the
   teardown and kept alerts failing as *Not confirmed*. Air Relay now waits for
   Android's actual ACL disconnect broadcast (with a 2.5-second minimum hold, a
-  brief settle window, and a 10-second cap) so recovery works across phone
-  manufacturers without regressing faster stacks.
+  brief settle window, and a 10-second cap). The background relay can retry
+  even if Android refuses the first connection or receiver registration.
 - **Fixed: Google Health sync failing after an Air Relay command.** Native
   Golden Gate teardown ran asynchronously while the channel handoff (and
   handshake retries) immediately created a new `Stack`, causing the handoff to
   fail before resetting the Air's DTLS session and leaving Google Health on
   mismatched session keys (error 3000 / invalid MAC). Air Relay now waits for
   the serialized native teardown to finish before opening the handoff or next
-  session `Stack`.
+  session `Stack`. Closing the client lets an active handoff finish.
+- **Late alerts.** An alert that expires during reconnect or setup is skipped
+  before the first vibration request. A write already in progress still
+  finishes verification and any required restoration.
 
 ## 0.6.0
 

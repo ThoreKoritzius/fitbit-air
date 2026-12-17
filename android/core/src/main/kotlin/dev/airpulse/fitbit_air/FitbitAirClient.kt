@@ -56,7 +56,10 @@ import java.util.concurrent.atomic.AtomicReference
  * for permissions: request [requiredPermissions] first, or calls fail with
  * `BLUETOOTH_PERMISSION`. Call [close] when done.
  */
-internal class FitbitAirClient(context: Context) {
+internal class FitbitAirClient(
+    context: Context,
+    private val wallClock: () -> Long = System::currentTimeMillis,
+) {
     private var closed = false
     private val appContext: Context = context.applicationContext
     @Volatile internal var targetDeviceAddress: String? = null
@@ -132,7 +135,8 @@ internal class FitbitAirClient(context: Context) {
     private val disposables = CompositeDisposable()
     private val txQueue = AirTxQueue()
     private var sessionStarted = false
-    private var nativeInitializing = false
+    private var commandExpiry: Long? = null
+    private var nativeStart: Any? = null
     private var timeout: Runnable? = null
     private var activeOperation: Operation? = null
     private var cleanupOperation: String? = null
@@ -148,7 +152,6 @@ internal class FitbitAirClient(context: Context) {
     private var holdTick: Runnable? = null
     private var channelHoldOutcome: String? = null
 
-    /** True while an operation or the device-event stream holds the transport. */
     /** Something holds, or is waiting to take, the transport; every entry point checks this. */
     val isBusy: Boolean get() = pendingResult != null || diagnosticEvents != null || deferredStart.isWaiting
 
@@ -163,6 +166,8 @@ internal class FitbitAirClient(context: Context) {
      */
     fun cancelOperation(reply: AirReply) {
         if (closed) return reply.error("CANCELLED", "Fitbit Air client is closed.")
+        // The operation has already ended. Only link loss or the deadline can interrupt handoff.
+        if (handoff != null) return reply.success(null)
         // Still waiting for a link release: it never starts (a stopped ring never rings).
         if (deferredStart.cancel("CANCELLED", "Fitbit Air operation cancelled.")) return reply.success(null)
         if (diagnosticEvents != null) {
@@ -223,7 +228,7 @@ internal class FitbitAirClient(context: Context) {
         reply.success(device != null && AirConnectionWatcher.isConnected(appContext, device))
     }
 
-    fun vibrate(reply: AirReply) = withBluetoothPermission(reply) { startOperation(reply, Operation.PreviewHaptic) }
+    fun vibrate(reply: AirReply, expiresAt: Long? = null) = withBluetoothPermission(reply) { startOperation(reply, Operation.PreviewHaptic, expiresAt = expiresAt) }
 
     fun getHapticIntensity(reply: AirReply) = withBluetoothPermission(reply) { startOperation(reply, Operation.ReadHapticIntensity) }
 
@@ -241,7 +246,7 @@ internal class FitbitAirClient(context: Context) {
     fun keepLinkWarm(enabled: Boolean, reply: AirReply) {
         if (closed) return reply.error("CANCELLED", "Fitbit Air client is closed.")
         if (!enabled) {
-            stopWarmLink()
+            stopWarmLink(preserveBorrowed = true)
             reply.success(null)
         } else withBluetoothPermission(reply) {
             val device = findBondedAir()
@@ -262,13 +267,13 @@ internal class FitbitAirClient(context: Context) {
 
     fun probeReadOnlyResources(reply: AirReply) = withBluetoothPermission(reply) { startOperation(reply, Operation.ProbeReadOnlyResources) }
 
-    fun pulse(reply: AirReply) = withBluetoothPermission(reply) { startOperation(reply, Operation.SinglePulse) }
+    fun pulse(reply: AirReply, expiresAt: Long? = null) = withBluetoothPermission(reply) { startOperation(reply, Operation.SinglePulse, expiresAt = expiresAt) }
 
     /** One tap at [intensity] (2 or 3), or at the wearer's own strength when null. */
-    fun tap(intensity: Int?, reply: AirReply) {
+    fun tap(intensity: Int?, reply: AirReply, expiresAt: Long? = null) {
         if (intensity != null && intensity !in INTENSITIES) {
             reply.error("INVALID_INTENSITY", "Haptic intensity must be 2 (low) or 3 (high).")
-        } else withBluetoothPermission(reply) { startOperation(reply, Operation.Tap(intensity)) }
+        } else withBluetoothPermission(reply) { startOperation(reply, Operation.Tap(intensity), expiresAt = expiresAt) }
     }
 
     /**
@@ -520,10 +525,6 @@ internal class FitbitAirClient(context: Context) {
         deferredStartAddress = null
         AirLinkRelease.removeListener(releaseListener)
         AirLinkRelease.removeShortenListener(releaseShortenListener)
-        stopReleaseAclWatch()
-        warmAfterRelease?.let(handler::removeCallbacks)
-        warmAfterRelease = null
-        warmAfterReleaseAddress = null
         cancelFinder()
         cancelConnection()
         cancelChannelActivity()
@@ -608,10 +609,11 @@ internal class FitbitAirClient(context: Context) {
      * rebuilds) call it after the Nearby devices permission may have been revoked.
      */
     private fun findBondedAir(addressOverride: String? = null): BluetoothDevice? = try {
-        val manager = appContext.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
+        val manager = appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager ?: return null
         val bonded = manager.adapter?.bondedDevices ?: return null
         selectBondedAir(bonded, addressOverride ?: targetDeviceAddress, { it.address }, { it.name })
-    } catch (_: SecurityException) {
+    } catch (error: RuntimeException) {
+        if (!AirBluetoothService.unavailable(error)) throw error
         null
     }
 
@@ -621,7 +623,12 @@ internal class FitbitAirClient(context: Context) {
         operation: Operation,
         deviceId: String? = null,
         requireBonded: Boolean = deviceId == null,
+        expiresAt: Long? = null,
     ) {
+        if (expiresAt != null && wallClock() >= expiresAt) {
+            result.error(AirCommandFailure.EXPIRED, "The haptic command expired before connection.")
+            return
+        }
         if (closed) {
             result.error("CANCELLED", "Fitbit Air client is closed.")
             return
@@ -645,7 +652,7 @@ internal class FitbitAirClient(context: Context) {
             deferredStart.defer(operation, wait, result) {
                 deferredStartAddress = null
                 withBluetoothPermission(result) {
-                    startOperation(result, operation, capturedAddress, requireBonded = requireBonded)
+                    startOperation(result, operation, capturedAddress, requireBonded = requireBonded, expiresAt = expiresAt)
                 }
             }
             return
@@ -671,6 +678,7 @@ internal class FitbitAirClient(context: Context) {
         pendingResult = result
         heartRateSubscribed = false
         activeOperation = operation
+        commandExpiry = expiresAt
         cleanupOperation = when (operation) {
             Operation.ReadHeartRate -> "ReadHeartRate"
             Operation.ReadDeviceInfo -> "ReadDeviceInfo"
@@ -705,7 +713,13 @@ internal class FitbitAirClient(context: Context) {
             else -> OPERATION_TIMEOUT_MS
         })
         val callback = object : BluetoothGattCallback() {
-            override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) = gattCallbacks.dispatch(g) {
+            // A warm connection can outlive its delegate. Check both identities on main.
+            private val callbacks = AirSessionCallbacks(
+                { if (operationCallback === this) gatt else null },
+                onServiceDied = ::bluetoothServiceDied,
+            ) { action -> handler.post { action() } }
+
+            override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) = callbacks.dispatch(g) {
                 if (g !== gatt) return@dispatch
                 if (status != BluetoothGatt.GATT_SUCCESS) {
                     finishError("GATT_CONNECT", "Bluetooth connection failed (status $status).")
@@ -721,7 +735,7 @@ internal class FitbitAirClient(context: Context) {
                 }
             }
 
-            override fun onServicesDiscovered(g: BluetoothGatt, status: Int) = gattCallbacks.dispatch(g) {
+            override fun onServicesDiscovered(g: BluetoothGatt, status: Int) = callbacks.dispatch(g) {
                 if (g !== gatt) return@dispatch
                 if (status != BluetoothGatt.GATT_SUCCESS) {
                     finishError("GATT_DISCOVERY", "Could not discover Air services (status $status).")
@@ -752,7 +766,7 @@ internal class FitbitAirClient(context: Context) {
                 if (!accepted) finishError("SUBSCRIBE", "Could not subscribe to the tracker channel.")
             }
 
-            override fun onDescriptorWrite(g: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) = gattCallbacks.dispatch(g) {
+            override fun onDescriptorWrite(g: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) = callbacks.dispatch(g) {
                 if (g !== gatt) return@dispatch
                 android.util.Log.d("FitbitAir", "CCCD ${descriptor.characteristic.uuid} status=$status")
                 if (descriptor.uuid != CCCD) return@dispatch
@@ -766,7 +780,7 @@ internal class FitbitAirClient(context: Context) {
                 }
             }
 
-            override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray) = gattCallbacks.dispatch(g) {
+            override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray) = callbacks.dispatch(g) {
                 if (g !== gatt) return@dispatch
                 if (c.uuid == HEART_RATE_MEASUREMENT && activeOperation == Operation.ReadHeartRate) {
                     android.util.Log.d("FitbitAir", "Heart-rate notification length=${value.size}")
@@ -784,7 +798,7 @@ internal class FitbitAirClient(context: Context) {
             @Suppress("DEPRECATION")
             override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic) {
                 val value = c.value?.copyOf() ?: byteArrayOf()
-                gattCallbacks.dispatch(g) {
+                callbacks.dispatch(g) {
                     if (g !== gatt) return@dispatch
                     if (Build.VERSION.SDK_INT < 33 && c.uuid == HEART_RATE_MEASUREMENT && activeOperation == Operation.ReadHeartRate) {
                         handleHeartRate(value)
@@ -799,7 +813,7 @@ internal class FitbitAirClient(context: Context) {
                 }
             }
 
-            override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) = gattCallbacks.dispatch(g) {
+            override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) = callbacks.dispatch(g) {
                 if (g !== gatt || !txQueue.written(g)) return@dispatch
                 if (status != BluetoothGatt.GATT_SUCCESS) {
                     finishError("TX", "Tracker channel write failed (status $status).")
@@ -808,13 +822,13 @@ internal class FitbitAirClient(context: Context) {
                 }
             }
 
-            override fun onReadRemoteRssi(g: BluetoothGatt, rssi: Int, status: Int) = gattCallbacks.dispatch(g) {
+            override fun onReadRemoteRssi(g: BluetoothGatt, rssi: Int, status: Int) = callbacks.dispatch(g) {
                 if (g !== gatt || activeOperation != Operation.ReadSignalStrength) return@dispatch
                 if (status == BluetoothGatt.GATT_SUCCESS) finishSuccess(mapOf("rssi" to rssi))
                 else finishError("RSSI", "Signal-strength read failed (status $status).")
             }
 
-            override fun onCharacteristicRead(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray, status: Int) = gattCallbacks.dispatch(g) {
+            override fun onCharacteristicRead(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray, status: Int) = callbacks.dispatch(g) {
                 if (g !== gatt) return@dispatch
                 if (activeOperation == Operation.ReadDeviceInfo) handleInfoRead(g, c, value, status)
             }
@@ -822,7 +836,7 @@ internal class FitbitAirClient(context: Context) {
             @Suppress("DEPRECATION")
             override fun onCharacteristicRead(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) {
                 val value = c.value?.copyOf() ?: byteArrayOf()
-                gattCallbacks.dispatch(g) {
+                callbacks.dispatch(g) {
                     if (Build.VERSION.SDK_INT < 33 && activeOperation == Operation.ReadDeviceInfo) {
                         handleInfoRead(g, c, value, status)
                     }
@@ -845,7 +859,9 @@ internal class FitbitAirClient(context: Context) {
             warm.delegate = callback
             gatt = connection
             usingWarmLink = true
-            guardedPost { if (gatt === connection) holdWhileChannelBusy(connection, device) }
+            guardedPost {
+                if (operationCallback === callback && gatt === connection) holdWhileChannelBusy(connection, device)
+            }
             return
         }
         connectFresh(device, callback)
@@ -929,13 +945,17 @@ internal class FitbitAirClient(context: Context) {
             warmLink = null
             // Called straight from keepLinkWarm too: a dead Bluetooth service leaves no warm
             // link, and the watchdog or Bluetooth coming back builds it later.
-            AirBluetoothService.guard(::serviceDiedOffDispatch) {
+            try {
                 lateinit var created: AirWarmLink
                 created = AirWarmLink(appContext) { reason ->
                     scheduleWarmLinkRebuild(created, reason)
                 }
-                warmLink = created
                 created.start(device)
+                if (created.gatt != null) warmLink = created
+                else AirTransportDiagnostics.recordLinkRecovery("warm_connect_refused")
+            } catch (_: RuntimeException) {
+                // A failed autoConnect must not prevent the watchdog from being installed.
+                AirTransportDiagnostics.recordLinkRecovery("warm_connect_failed")
             }
             lastWarmLinkRebuild = SystemClock.elapsedRealtime()
         }
@@ -951,13 +971,17 @@ internal class FitbitAirClient(context: Context) {
                     }
                 }
             }
-            appContext.registerReceiver(receiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
-            adapterReceiver = receiver
+            try {
+                appContext.registerReceiver(receiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
+                adapterReceiver = receiver
+            } catch (_: RuntimeException) {
+                AirTransportDiagnostics.recordLinkRecovery("adapter_watch_failed")
+            }
         }
         if (warmLinkWatchdog == null) {
             val watchdog = object : Runnable {
                 override fun run() {
-                    if (!warmLinkWanted) return
+                    if (!warmLinkWanted || warmLinkWatchdog !== this) return
                     // Repairs and rebuilds call into Bluetooth on the main thread: a dead
                     // Bluetooth service drops the link instead of crashing the app, and the
                     // watchdog keeps running to rebuild it once Bluetooth is back.
@@ -966,6 +990,7 @@ internal class FitbitAirClient(context: Context) {
                         AirTransportDiagnostics.recordLinkRecovery("bluetooth_service_died")
                         if (pendingResult == null) { runCatching { warmLink?.close() }; warmLink = null }
                     }) {
+                        if (!hasPermissions(appContext)) return@guard
                         val now = SystemClock.elapsedRealtime()
                         val link = warmLink
                         if (link != null && link.ready) warmLinkRebuildAttempts = 0
@@ -1020,10 +1045,13 @@ internal class FitbitAirClient(context: Context) {
         warmAfterRelease?.let(handler::removeCallbacks)
         warmAfterReleaseAddress = address
         val wait = AirLinkRelease.remaining(address, SystemClock.elapsedRealtime())
-        warmAfterRelease = Runnable {
-            warmAfterRelease = null
-            warmAfterReleaseAddress = null
-            if (warmLink == null) rebuildWarmLink("after_release")
+        warmAfterRelease = object : Runnable {
+            override fun run() {
+                if (warmAfterRelease !== this) return
+                warmAfterRelease = null
+                warmAfterReleaseAddress = null
+                if (warmLink == null) rebuildWarmLink("after_release")
+            }
         }.also { handler.postDelayed(it, maxOf(wait, 1L)) }
     }
 
@@ -1097,9 +1125,11 @@ internal class FitbitAirClient(context: Context) {
                 appContext.registerReceiver(receiver, filter)
             }
         } catch (_: RuntimeException) {
+            AirTransportDiagnostics.recordLinkRecovery("release_watch_failed")
             return
         }
         releaseAclReceiver = receiver
+        // Keep this bounded watch alive across close() for waiters in other engines.
         val timeout = Runnable {
             if (releaseAclReceiver !== receiver) return@Runnable
             stopReleaseAclWatch()
@@ -1196,6 +1226,9 @@ internal class FitbitAirClient(context: Context) {
 
     private fun stopWarmLink(preserveBorrowed: Boolean = false) {
         warmLinkWanted = false
+        warmAfterRelease?.let(handler::removeCallbacks)
+        warmAfterRelease = null
+        warmAfterReleaseAddress = null
         cancelLinkPriorityCooldown()
         cancelWarmLinkRebuild()
         warmLinkRebuildAttempts = 0
@@ -1369,11 +1402,7 @@ internal class FitbitAirClient(context: Context) {
                     handler.postDelayed(this, HOLD_TICK_MS)
                     return
                 }
-                channelActivity = null
-                holdTick = null
-                channelHoldOutcome = activity.outcome(now)
-                android.util.Log.d("FitbitAir", "channel hold $channelHoldOutcome: " +
-                    "${activity.observedPackets} packets, ${activity.observedBytes} bytes")
+                // Keep recording incoming tracker packets until the native worker is ready.
                 startGoldengate(activeGatt, device)
             }
         }
@@ -1382,19 +1411,26 @@ internal class FitbitAirClient(context: Context) {
     }
 
     private fun startGoldengate(activeGatt: BluetoothGatt, device: BluetoothDevice, afterDrain: Boolean = false) {
-        if (activeGatt !== gatt || txSink != null || nativeInitializing) return
-        if (!BundledNativeLoader.isInitialized) {
-            nativeInitializing = true
+        if (activeGatt !== gatt || txSink != null || nativeStart != null) return
+        if (commandExpiry?.let { wallClock() >= it } == true) {
+            finishError(AirCommandFailure.EXPIRED, "The haptic command expired before the handshake.")
+            return
+        }
+        if (!afterDrain) {
+            val ticket = Any()
+            nativeStart = ticket
             BundledNativeLoader.initializeAsync(
                 onReady = {
                     gattCallbacks.dispatch(activeGatt) {
-                        nativeInitializing = false
+                        if (nativeStart !== ticket) return@dispatch
+                        nativeStart = null
                         if (activeGatt === gatt && txSink == null) startGoldengate(activeGatt, device, afterDrain = true)
                     }
                 },
                 onError = { error ->
                     gattCallbacks.dispatch(activeGatt) {
-                        nativeInitializing = false
+                        if (nativeStart !== ticket) return@dispatch
+                        nativeStart = null
                         if (error is UnsatisfiedLinkError) {
                             finishError("NATIVE_UNAVAILABLE", error.message ?: error.toString())
                         } else {
@@ -1405,17 +1441,19 @@ internal class FitbitAirClient(context: Context) {
             )
             return
         }
-        if (!afterDrain) {
-            // Wait for any queued native closeAsync() from a prior operation or handshake
-            // retry to finish on the native worker before constructing a new Golden Gate Stack.
-            nativeInitializing = true
-            BundledNativeLoader.whenDrained {
-                gattCallbacks.dispatch(activeGatt) {
-                    nativeInitializing = false
-                    if (activeGatt === gatt && txSink == null) startGoldengate(activeGatt, device, afterDrain = true)
-                }
+        // A sync can begin after the first quiet check. Keep the original hold
+        // deadline so waiting for the worker does not reset the ten-second bound.
+        channelActivity?.let { activity ->
+            val now = SystemClock.elapsedRealtime()
+            if (activity.decide(now) == AirChannelActivity.Decision.WAIT) {
+                holdTick?.let { handler.postDelayed(it, HOLD_TICK_MS) }
+                return
             }
-            return
+            channelActivity = null
+            holdTick = null
+            channelHoldOutcome = activity.outcome(now)
+            android.util.Log.d("FitbitAir", "channel hold $channelHoldOutcome: " +
+                "${activity.observedPackets} packets, ${activity.observedBytes} bytes")
         }
         try {
             val service = activeGatt.getService(TRACKER_SERVICE)
@@ -1437,6 +1475,7 @@ internal class FitbitAirClient(context: Context) {
                     writeNextPacket(activeGatt)
                 }
             }, { error -> gattCallbacks.dispatch(activeGatt) {
+                if (txSink !== sink) return@dispatch
                 finishError("GOLDENGATE_TX", error.message ?: "Transport send failed.")
             } }))
             val newStack = Stack(BluetoothAddressNodeKey(device.address), sink.thisPointer, source.thisPointer, DtlsSocketNetifGattlink(), false)
@@ -1537,11 +1576,11 @@ internal class FitbitAirClient(context: Context) {
             finishError("GOLDENGATE", "Could not reset the secure session.")
             return
         }
-        startGoldengate(activeGatt, device)
+        holdWhileChannelBusy(activeGatt, device)
     }
 
     /** Releases the native session off the main thread while keeping the GATT connection. */
-    private fun disposeSession(onClosed: (() -> Unit)? = null) {
+    private fun disposeSession(onClosed: ((Boolean) -> Unit)? = null) {
         disposables.clear()
         val closingCapture = secureCapture; secureCapture = null
         val closingEndpoint = endpoint; endpoint = null
@@ -1696,10 +1735,20 @@ internal class FitbitAirClient(context: Context) {
         }))
     }
 
+    // Capture the deadline per session. Once a write starts, never interrupt
+    // verification or restoration, even if the notification expires meanwhile.
+    private fun readBeforeHaptic(coap: CoapEndpoint): Single<Int> {
+        val deadline = commandExpiry ?: return readIntensity(coap)
+        return readIntensity(coap).map { value ->
+            if (wallClock() >= deadline) throw AirCommandFailure.Expired()
+            value
+        }
+    }
+
     /** One physical pulse: toggle to the other intensity and intentionally leave it there. */
     private fun runSinglePulse(coap: CoapEndpoint) {
         val sent = AtomicBoolean(false)
-        disposables.add(readIntensity(coap).flatMap { previous ->
+        disposables.add(readBeforeHaptic(coap).flatMap { previous ->
             val current = if (previous == 2) 3 else 2
             Single.defer { sent.set(true); writeIntensity(coap, current) }
                 .flatMap { readIntensity(coap) }
@@ -1730,7 +1779,7 @@ internal class FitbitAirClient(context: Context) {
      */
     private fun runTap(coap: CoapEndpoint, requested: Int?) {
         val sent = AtomicBoolean(false)
-        disposables.add(readIntensity(coap).flatMap { original ->
+        disposables.add(readBeforeHaptic(coap).flatMap { original ->
             val target = requested ?: original
             val body = if (target == original) AirHapticSettings.tap(original) else AirHapticSettings.write(target)
             val writeError = AtomicReference<Throwable?>(null)
@@ -1867,7 +1916,7 @@ internal class FitbitAirClient(context: Context) {
 
     private fun runBoundedHaptic(coap: CoapEndpoint) {
         val sent = AtomicBoolean(false)
-        disposables.add(readIntensity(coap).flatMap { original ->
+        disposables.add(readBeforeHaptic(coap).flatMap { original ->
                 val alternate = if (original == 2) 3 else 2
                 Single.defer { sent.set(true); writeIntensity(coap, alternate) }
                     .flatMap { Single.timer(800, TimeUnit.MILLISECONDS).map { original } }
@@ -1910,6 +1959,11 @@ internal class FitbitAirClient(context: Context) {
      * uncertain and it is never retried.
      */
     private fun bluetoothServiceDied(error: Throwable) {
+        if (error is SecurityException) {
+            if (usingWarmLink) warmLinkUnresponsive = true
+            finishError("BLUETOOTH_PERMISSION", "Nearby devices permission was revoked. Delivery is uncertain.")
+            return
+        }
         android.util.Log.w("FitbitAir", "Bluetooth service stopped: ${error.javaClass.simpleName}")
         // Unlike an ordinary disconnect (the warm link reconnects by itself, so it is kept),
         // this client object is dead: never reuse the borrowed warm link.
@@ -1936,21 +1990,26 @@ internal class FitbitAirClient(context: Context) {
     }
 
     /** Also called outside the callback dispatcher (retries), so it guards itself. */
-    private fun writeNextPacket(activeGatt: BluetoothGatt?) = AirBluetoothService.guard({ error ->
-        handler.post { if (gatt === activeGatt) bluetoothServiceDied(error) }
-    }) { writePacket(activeGatt) }
+    private fun writeNextPacket(activeGatt: BluetoothGatt?) {
+        val sink = txSink ?: return
+        AirBluetoothService.guard({ error ->
+            handler.post { if (gatt === activeGatt && txSink === sink) bluetoothServiceDied(error) }
+        }) { writePacket(activeGatt) }
+    }
 
+    @Suppress("DEPRECATION")
     private fun writePacket(activeGatt: BluetoothGatt?) {
-        if (activeGatt == null) return
+        if (activeGatt == null || handoff?.muted == true) return
+        val sink = txSink ?: return
         val characteristic = txCharacteristic ?: return
         val packet = txQueue.next(activeGatt) ?: return
         // Android's immediate answer; below API 33 only accepted or not (-1).
         val status = if (Build.VERSION.SDK_INT >= 33) {
             activeGatt.writeCharacteristic(characteristic, packet, BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE)
         } else {
-            @Suppress("DEPRECATION") characteristic.writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
-            @Suppress("DEPRECATION") characteristic.value = packet
-            @Suppress("DEPRECATION") if (activeGatt.writeCharacteristic(characteristic)) BluetoothGatt.GATT_SUCCESS else -1
+            characteristic.writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+            characteristic.value = packet
+            if (activeGatt.writeCharacteristic(characteristic)) BluetoothGatt.GATT_SUCCESS else -1
         }
         if (status == BluetoothGatt.GATT_SUCCESS) return
         // Declined before anything reached the Air. Busy (or unknown below API 33): try again
@@ -1959,10 +2018,10 @@ internal class FitbitAirClient(context: Context) {
         val retry = txQueue.declined(activeGatt, packet)
         android.util.Log.d("FitbitAir", "tx declined status=$status retry=$retry")
         if (status != -1 && status != WRITE_BUSY) {
-            handler.post { if (gatt === activeGatt) finishError("TX", "Android rejected the tracker channel write (status $status).") }
+            handler.post { if (gatt === activeGatt && txSink === sink) finishError("TX", "Android rejected the tracker channel write (status $status).") }
             return
         }
-        if (retry) handler.postDelayed({ if (gatt === activeGatt) writeNextPacket(activeGatt) }, AirTxQueue.DECLINED_RETRY_MILLIS)
+        if (retry) handler.postDelayed({ if (gatt === activeGatt && txSink === sink) writeNextPacket(activeGatt) }, AirTxQueue.DECLINED_RETRY_MILLIS)
     }
 
     private fun finishSessionSuccess(coap: CoapEndpoint, value: Map<String, Any>) {
@@ -2014,7 +2073,7 @@ internal class FitbitAirClient(context: Context) {
         }
         // A silent Air cannot take the handoff either: let go of the link at once
         // so the release ([AirLinkReset]) starts without a 10 s wait.
-        if (code.startsWith("GATT_") || releaseLink) {
+        if (code.startsWith("GATT_") || code == "BLUETOOTH_PERMISSION" || releaseLink) {
             closeTransport()
             reportError()
         } else {
@@ -2052,14 +2111,24 @@ internal class FitbitAirClient(context: Context) {
         // Wait for the previous Stack's native resources to finish closing on the
         // serialized worker before constructing the handoff Stack; creating two
         // Stacks concurrently fails in Golden Gate and leaves Google Health out of sync.
-        disposeSession {
-            handler.post { startHandoffStack(pending, activeGatt, device) }
+        try {
+            disposeSession { clean ->
+                handler.post {
+                    if (clean) startHandoffStack(pending, activeGatt, device)
+                    else completeHandoff(pending, "failed")
+                }
+            }
+        } catch (error: Exception) {
+            android.util.Log.w("FitbitAir", "handoff teardown failed: ${error.javaClass.simpleName}")
+            completeHandoff(pending, "failed")
         }
     }
 
     @SuppressLint("MissingPermission")
     private fun startHandoffStack(pending: Handoff, activeGatt: BluetoothGatt, device: BluetoothDevice) {
-        if (handoff !== pending || gatt !== activeGatt || closed) return
+        // close() leaves a pending handoff in charge of completing the operation.
+        // The deadline and link loss both invalidate pending.
+        if (handoff !== pending || gatt !== activeGatt) return
         try {
             val sink = TxSink()
             txSink = sink
@@ -2075,7 +2144,7 @@ internal class FitbitAirClient(context: Context) {
                     writeNextPacket(activeGatt)
                 }
             }, { error ->
-                android.util.Log.w("FitbitAir", "handoff TX failed: ${error.javaClass.simpleName}: ${error.message}")
+                android.util.Log.w("FitbitAir", "handoff TX failed: ${error.javaClass.simpleName}")
                 handler.post { completeHandoff(pending, "failed") }
             }))
             val kick = Stack(BluetoothAddressNodeKey(device.address), sink.thisPointer, source.thisPointer, DtlsSocketNetifGattlink(), false, RefusingTlsKeyResolver)
@@ -2094,7 +2163,7 @@ internal class FitbitAirClient(context: Context) {
             }, { }))
             kick.start()
         } catch (error: Throwable) {
-            android.util.Log.w("FitbitAir", "handoff setup failed: ${error.javaClass.simpleName}: ${error.message}")
+            android.util.Log.w("FitbitAir", "handoff setup failed: ${error.javaClass.simpleName}")
             completeHandoff(pending, "failed")
         }
     }
@@ -2161,7 +2230,8 @@ internal class FitbitAirClient(context: Context) {
         channelActivity = null
         channelHoldOutcome?.let { trace.note("channelHold", it) }
         channelHoldOutcome = null
-        nativeInitializing = false
+        nativeStart = null
+        commandExpiry = null
         trace.step("subscriptions") { disposables.clear() }
         val closingCapture = secureCapture; secureCapture = null
         val closingStack = stack; stack = null
@@ -2175,6 +2245,14 @@ internal class FitbitAirClient(context: Context) {
         BundledNativeLoader.closeAsync(closingCapture, closingEndpoint, closingStack, closingRx, closingTx)
         txCharacteristic = null
         txQueue.reset()
+        // A fast disconnect can arrive as soon as the last GATT client lets go.
+        if (releaseLink) {
+            val device = closingGatt?.device ?: findBondedAir()
+            if (device != null) {
+                watchReleaseAclDisconnect(device)
+                AirLinkRelease.begin(device.address, SystemClock.elapsedRealtime())
+            }
+        }
         val onWarmLink = closingGatt != null && closingGatt === warmLink?.gatt
         val keepWarm = onWarmLink && !warmLinkUnresponsive
         if (onWarmLink && warmLinkUnresponsive) {
@@ -2212,18 +2290,10 @@ internal class FitbitAirClient(context: Context) {
         usingWarmLink = false
         warmLinkUnresponsive = false
         AirTransportLease.release(transportOwner)
-        if (closed) stopWarmLink()
+        if (!warmLinkWanted && warmLink != null) stopWarmLink()
         if (releaseLink) {
-            // This client's connections to the Air are closed now. The release tells every
-            // other connection in this process to let go and wait ([AirLinkRelease]), so
-            // Android drops the link and the next connection gets a new one.
             releaseLink = false
             if (warmLink != null) { warmLink?.close(); warmLink = null }
-            val device = closingGatt?.device ?: findBondedAir()
-            if (device != null) {
-                AirLinkRelease.begin(device.address, SystemClock.elapsedRealtime())
-                watchReleaseAclDisconnect(device)
-            }
             AirTransportDiagnostics.recordLinkRecovery("released_silent")
             trace.note("link", "released")
         }

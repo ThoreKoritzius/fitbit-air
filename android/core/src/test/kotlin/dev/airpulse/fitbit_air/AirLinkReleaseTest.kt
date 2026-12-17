@@ -186,4 +186,34 @@ class AirLinkReleaseTest {
         assertFalse(deferred.isWaiting)
         assertTrue(reply.answers.isEmpty())
     }
+
+    @Test fun `monitor follows the actual disconnect and ignores wakes after cancellation`() {
+        var now = 0L
+        val timers = mutableMapOf<Runnable, Long>()
+        val posted = mutableListOf<Runnable>()
+        var starts = 0
+        val monitor = AirMonitorWait({ now }, { task, delay -> timers[task] = now + delay },
+            { timers.remove(it) }, { posted.add(it) })
+        AirLinkRelease.begin(air, now)
+        monitor.start(air) { starts++ }
+        assertEquals(10_000L, timers.values.single())
+        now = 4_000
+        AirLinkRelease.aclDisconnected(air, now)
+        posted.removeAt(0).run()
+        assertEquals(4_500L, timers.values.single())
+        now = 4_500
+        val wake = timers.keys.single()
+        wake.run()
+        wake.run()
+        assertEquals(1, starts)
+        assertTrue(timers.isEmpty())
+        AirLinkRelease.begin(air, now)
+        monitor.start(air) { starts++ }
+        AirLinkRelease.aclDisconnected(air, now)
+        monitor.stop()
+        now += 10_000
+        posted.single().run()
+        assertEquals(1, starts)
+        assertTrue(timers.isEmpty())
+    }
 }

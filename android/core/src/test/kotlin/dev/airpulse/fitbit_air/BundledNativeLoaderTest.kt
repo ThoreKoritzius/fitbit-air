@@ -87,7 +87,7 @@ class BundledNativeLoaderTest {
         assertEquals(listOf("close:endpoint", "close:stack", "handoff:start"), events)
     }
 
-    @Test fun `whenDrained runs after previously queued closeAsync finishes`() {
+    @Test fun `initializeAsync runs after previously queued closeAsync finishes`() {
         val queued = mutableListOf<Runnable>()
         val executor = Executor { queued += it }
         val events = mutableListOf<String>()
@@ -96,9 +96,8 @@ class BundledNativeLoaderTest {
             Closeable { events += "close:oldStack" },
             executor = executor,
         )
-        BundledNativeLoader.whenDrained(executor = executor) {
-            events += "create:newStack"
-        }
+        BundledNativeLoader.initializeAsync(executor, loader = {},
+            onReady = { events += "create:newStack" }, onError = { throw it })
 
         assertEquals(2, queued.size)
         queued.forEach(Runnable::run)

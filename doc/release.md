@@ -74,3 +74,19 @@ it.
    GitHub release yourself.
 4. Upload the `.aab` to Play: closed testing first, then production.
 5. Publish the package with `dart pub publish` from a clean checkout.
+
+## Bluetooth regression checks on real phones
+
+Use a paired test Air and record the phone model, Android version, app build,
+battery policy and elapsed times. Include a Samsung and a Pixel, plus a phone
+with stricter background controls when available. Run with normal power
+settings first. Use a battery read for automated checks. Only the tester
+should trigger alerts or calls.
+
+| Scenario | Check |
+| --- | --- |
+| Start a Google Health sync, then request a battery read. Repeat with the order reversed. | Check that sync completes, then manually sync again. Compare the sync timestamp and the relay's `channelHandoff` result. Investigate invalid MAC errors or a minute-long stall even if the read succeeded. |
+| Move out of range and return, then cycle Bluetooth during a read. | The pending read ends once. A subsequent read works without restarting the relay. For a silent-link release, check for an ACL drop or the bounded timeout before reconnect. |
+| Disable the warm link or close the client during handoff. | No stuck busy state. A new client can read, and Google Health can sync. |
+| Keep the tracker unreachable beyond the alert lifetime, then bring it back. End a ringing call during reconnect. | No stale vibration. A new alert still works. |
+| Leave the phone locked overnight, then repeat after reboot and unlock. | Verify relay status, a fresh alert and a manual sync. Record any OS restrictions or manual restarts needed. |

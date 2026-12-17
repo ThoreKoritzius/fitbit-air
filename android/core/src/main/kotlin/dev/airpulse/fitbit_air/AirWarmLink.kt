@@ -96,10 +96,10 @@ internal class AirWarmLink(
      */
     fun refreshSubscription(): Boolean {
         val g = gatt ?: return false
-        val rx = g.getService(TRACKER_SERVICE)?.getCharacteristic(TRACKER_RX) ?: return false
         var refreshed = false
         // A dead Bluetooth service: not refreshed, so the caller connects afresh.
         AirBluetoothService.guard({ setupFailed("Bluetooth service stopped") }) {
+            val rx = g.getService(TRACKER_SERVICE)?.getCharacteristic(TRACKER_RX) ?: return@guard
             refreshed = g.setCharacteristicNotification(rx, true)
         }
         return refreshed

@@ -39,9 +39,13 @@ void main() {
         ),
         throwsArgumentError,
       );
+      final deadline = clock.now().add(const Duration(minutes: 1));
       messenger.setMockMethodCallHandler(channel, (call) async {
         expect(call.method, 'tap');
-        expect(call.arguments, {'intensity': 2});
+        expect(call.arguments, {
+          'intensity': 2,
+          'expiresAtMillis': deadline.millisecondsSinceEpoch,
+        });
         return {
           'intensity': 2,
           'previousIntensity': 3,
@@ -53,7 +57,7 @@ void main() {
       final result = await dispatcher.submit(
         AirHapticCommand(
           id: 'low',
-          expiresAt: clock.now().add(const Duration(minutes: 1)),
+          expiresAt: deadline,
           kind: AirHapticKind.tap,
           intensity: HapticIntensity.low,
         ),
@@ -62,6 +66,22 @@ void main() {
       dispatcher.close();
     },
   );
+
+  test('expiry while Android waits for a link is terminal', () async {
+    final request = command('waiting');
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.method);
+      expect(call.arguments, {
+        'expiresAtMillis': request.expiresAt.millisecondsSinceEpoch,
+      });
+      throw PlatformException(code: 'COMMAND_EXPIRED');
+    });
+    final dispatcher = AirHapticDispatcher(retryUnsent: true);
+    final result = await dispatcher.submit(request);
+    expect(result.status, AirHapticDispatchStatus.expired);
+    expect(calls, ['vibrate']);
+    dispatcher.close();
+  });
 
   test('defaults to restoration preview and reports completion', () {
     fakeAsync((time) {
