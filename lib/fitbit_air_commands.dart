@@ -252,12 +252,15 @@ class AirHapticDispatcher {
     }
     try {
       if (command.kind == AirHapticKind.tap) {
-        final tap = await FitbitAir.tap(intensity: command.intensity);
+        final tap = await FitbitAir.tap(
+          intensity: command.intensity,
+          expiresAt: command.expiresAt,
+        );
         if (!tap.verified) {
           throw const FitbitAirException('UNVERIFIED', 'Tap was not verified.');
         }
       } else if (command.kind == AirHapticKind.singlePulse) {
-        final change = await FitbitAir.pulse();
+        final change = await FitbitAir.pulse(expiresAt: command.expiresAt);
         if (!change.verified) {
           throw const FitbitAirException(
             'UNVERIFIED',
@@ -265,7 +268,7 @@ class AirHapticDispatcher {
           );
         }
       } else {
-        final preview = await FitbitAir.vibrate();
+        final preview = await FitbitAir.vibrate(expiresAt: command.expiresAt);
         if (!preview.verified || !preview.restored) {
           throw const FitbitAirException(
             'UNVERIFIED',
@@ -275,6 +278,9 @@ class AirHapticDispatcher {
       }
       return const AirHapticDispatchResult(AirHapticDispatchStatus.completed);
     } on FitbitAirException catch (error) {
+      if (error.code == 'COMMAND_EXPIRED') {
+        return const AirHapticDispatchResult(AirHapticDispatchStatus.expired);
+      }
       return AirHapticDispatchResult(
         AirHapticDispatchStatus.failed,
         error: error,

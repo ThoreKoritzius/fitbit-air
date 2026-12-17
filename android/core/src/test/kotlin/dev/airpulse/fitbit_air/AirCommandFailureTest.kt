@@ -21,7 +21,7 @@ class AirCommandFailureTest {
     }
 
     /**
-     * GATT_DISCONNECTED keeps the warm link: it reconnects by itself (autoConnect).
+     * GATT_DISCONNECTED retires the handle separately from command failure classification.
      * A dead Bluetooth service retires it separately, in FitbitAirClient.
      */
     @Test fun `only links that did not answer are dropped`() {

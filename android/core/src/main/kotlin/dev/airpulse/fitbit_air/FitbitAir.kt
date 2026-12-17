@@ -95,8 +95,11 @@ class FitbitAir @JvmOverloads constructor(
      * null the wearer's own strength is kept; otherwise the Air keeps the
      * new strength.
      */
-    fun tap(intensity: HapticIntensity? = null, callback: (Result<TapResult>) -> Unit) = onMain {
-        client.tap(intensity?.wireValue, map(callback, AirParse::tap))
+    fun tap(intensity: HapticIntensity? = null, callback: (Result<TapResult>) -> Unit) =
+        tap(intensity, null, callback)
+
+    internal fun tap(intensity: HapticIntensity?, expiresAt: Long?, callback: (Result<TapResult>) -> Unit) = onMain {
+        client.tap(intensity?.wireValue, map(callback, AirParse::tap), expiresAt)
     }
 
     /**
@@ -136,13 +139,19 @@ class FitbitAir @JvmOverloads constructor(
     internal fun stopRing(token: Any) = onMain { client.stopRing(token) }
 
     /** One pulse by switching to the other strength, which is kept. */
-    fun pulse(callback: (Result<HapticChangeResult>) -> Unit) = onMain {
-        client.pulse(map(callback, AirParse::hapticChange))
+    fun pulse(callback: (Result<HapticChangeResult>) -> Unit) =
+        pulse(null, callback)
+
+    internal fun pulse(expiresAt: Long?, callback: (Result<HapticChangeResult>) -> Unit) = onMain {
+        client.pulse(map(callback, AirParse::hapticChange), expiresAt)
     }
 
     /** A haptic test: switches strength and back, then verifies the original is restored. */
-    fun vibrate(callback: (Result<VibrationResult>) -> Unit) = onMain {
-        client.vibrate(map(callback, AirParse::vibration))
+    fun vibrate(callback: (Result<VibrationResult>) -> Unit) =
+        vibrate(null, callback)
+
+    internal fun vibrate(expiresAt: Long?, callback: (Result<VibrationResult>) -> Unit) = onMain {
+        client.vibrate(map(callback, AirParse::vibration), expiresAt)
     }
 
     /**

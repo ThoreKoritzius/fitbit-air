@@ -247,6 +247,14 @@ void main() {
       controller.relayReady = true;
       controller.airConnected = false;
       controller.setVisible(true);
+      await tester.pump(const Duration(seconds: 6));
+      expect(relayReads, 0);
+      await controller.refreshSignalStrength();
+      expect(signalReads, 0);
+      await controller.refreshSignalStrength(force: true);
+      expect(signalReads, 1);
+      controller.airConnected = true;
+      await controller.refresh();
       await tester.pump(const Duration(seconds: 3));
       await tester.pump();
       expect(relayReads, 1);

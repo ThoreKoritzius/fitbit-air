@@ -6,6 +6,10 @@ package dev.airpulse.fitbit_air
  * temporary transport problem and, before anything was sent, safe to retry.
  */
 internal object AirCommandFailure {
+    class Expired : IllegalStateException("The haptic command expired before transmission.")
+
+    const val EXPIRED = "COMMAND_EXPIRED"
+
     /** The Air replied, but with a rejection or a value this SDK does not accept. */
     class Answered(message: String) : IllegalStateException(message)
 
@@ -29,6 +33,7 @@ internal object AirCommandFailure {
 
     /** [answeredCode] when the Air replied unexpectedly; otherwise whether anything was [sent]. */
     fun code(error: Throwable, sent: Boolean, answeredCode: String): String = when {
+        error is Expired -> EXPIRED
         answered(error) -> answeredCode
         !sent -> NO_REPLY
         else -> UNCONFIRMED
