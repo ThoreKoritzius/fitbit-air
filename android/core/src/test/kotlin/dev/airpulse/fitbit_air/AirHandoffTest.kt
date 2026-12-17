@@ -2,6 +2,7 @@ package dev.airpulse.fitbit_air
 
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCharacteristic
@@ -213,7 +214,7 @@ class AirHandoffTest {
         assertNull(field("warmLink").get(client))
     }
 
-    @Test fun `watchdog survives refused autoConnect and receiver registration`() = fixture {
+    @Test fun `watchdog survives refused warm connection and receiver registration`() = fixture {
         field("pendingResult").set(client, null)
         bondAir()
         doThrow(SecurityException()).`when`(context)
@@ -235,13 +236,56 @@ class AirHandoffTest {
         }
     }
 
-    private fun bondAir() {
+    @Test fun `idle relay never originates a reconnect and joins when the owner returns`() = fixture {
+        field("pendingResult").set(client, null)
+        field("gatt").set(client, null)
+        val manager = bondAir()
+        fun connected(value: Boolean) {
+            `when`(manager.getConnectionState(device, BluetoothProfile.GATT)).thenReturn(
+                if (value) BluetoothProfile.STATE_CONNECTED else BluetoothProfile.STATE_DISCONNECTED)
+        }
+        connected(false)
+        mockConstruction(IntentFilter::class.java).use {
+            mockConstruction(AirWarmLink::class.java) { link, _ ->
+                `when`(link.gatt).thenReturn(gatt)
+                `when`(link.address).thenReturn("11:22:33:44:55:66")
+            }.use { links ->
+                client.keepLinkWarm(true, reply)
+                val watchdog = delayed.removeAt(0)
+                watchdog.run()
+                assertTrue(links.constructed().isEmpty())
+                val watcher = field("warmWatcher").get(client) as AirConnectionWatcher
+                val publish = AirConnectionWatcher::class.java.getDeclaredMethod("publish", Boolean::class.javaPrimitiveType)
+                publish.isAccessible = true
+                connected(true)
+                publish.invoke(watcher, true)
+                val stale = delayed.last()
+                connected(false)
+                publish.invoke(watcher, false)
+                stale.run()
+                assertTrue(links.constructed().isEmpty())
+                connected(true)
+                publish.invoke(watcher, true)
+                delayed.removeAt(delayed.lastIndex).run()
+                verify(links.constructed().single()).start(device)
+                connected(false)
+                publish.invoke(watcher, false)
+                verify(links.constructed().single()).close()
+                client.keepLinkWarm(false, reply)
+                assertTrue(delayed.isEmpty())
+            }
+        }
+    }
+
+    private fun bondAir(): BluetoothManager {
         val manager = mock(BluetoothManager::class.java)
         val adapter = mock(BluetoothAdapter::class.java)
         `when`(context.getSystemService(Context.BLUETOOTH_SERVICE)).thenReturn(manager)
         `when`(manager.adapter).thenReturn(adapter)
         `when`(adapter.bondedDevices).thenReturn(setOf(device))
         `when`(device.name).thenReturn("Fitbit Air")
+        `when`(manager.getConnectionState(device, BluetoothProfile.GATT)).thenReturn(BluetoothProfile.STATE_CONNECTED)
+        return manager
     }
 
     @Test fun `expiry during an actual release wait prevents a late tap`() = fixture {

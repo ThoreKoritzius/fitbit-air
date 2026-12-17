@@ -4,6 +4,10 @@ Air Relay only; the `fitbit_air` package is not republished.
 
 ### Air Relay
 
+- **Reconnecting after Bluetooth restarts.** The idle relay waits for an
+  established link so Google Health can reconnect first. Alerts can still
+  connect directly. Automatic device checks pause while the Air is offline.
+
 - **Fixed: silent Bluetooth link recovery on Samsung and other phones.** When
   the Air stopped replying on a stale Bluetooth link after a disconnect, Air
   Relay let go of the link for a fixed 2.5 seconds before reconnecting —

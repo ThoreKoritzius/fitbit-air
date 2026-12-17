@@ -82,7 +82,9 @@ internal class FitbitAirClient(
     private var deferredWarmRebuild: Pair<AirWarmLink, String>? = null
     private var deferredWarmRebuildPost: Runnable? = null
     private var warmLinkRebuildAttempts = 0
-    private var adapterReceiver: BroadcastReceiver? = null
+    private var warmWatcher: AirConnectionWatcher? = null
+    private var watchedWarmAddress: String? = null
+    private var warmJoin: Runnable? = null
     private var lastWarmLinkRebuild = 0L
     private var linkPriorityCooldown: Runnable? = null
     /** The specific GATT connection currently boosted to HIGH priority, if any. */
@@ -935,49 +937,31 @@ internal class FitbitAirClient(
         warmLinkWanted = true
         AirLinkRelease.addListener(releaseListener)
         AirLinkRelease.addShortenListener(releaseShortenListener)
-        val step = AirLinkReset.warmLinkStep(wanted = true, operationRunning = false,
-            releaseRemainingMillis = AirLinkRelease.remaining(device.address, SystemClock.elapsedRealtime()))
-        if (step == AirLinkReset.WarmStep.WAIT) {
-            warmLinkAfterRelease(device.address)
-        } else if (warmLink?.address != device.address) {
-            cancelWarmLinkRebuild()
-            warmLink?.close()
-            warmLink = null
-            // Called straight from keepLinkWarm too: a dead Bluetooth service leaves no warm
-            // link, and the watchdog or Bluetooth coming back builds it later.
-            try {
-                lateinit var created: AirWarmLink
-                created = AirWarmLink(appContext) { reason ->
-                    scheduleWarmLinkRebuild(created, reason)
-                }
-                created.start(device)
-                if (created.gatt != null) warmLink = created
-                else AirTransportDiagnostics.recordLinkRecovery("warm_connect_refused")
-            } catch (_: RuntimeException) {
-                // A failed autoConnect must not prevent the watchdog from being installed.
-                AirTransportDiagnostics.recordLinkRecovery("warm_connect_failed")
+        if (watchedWarmAddress != device.address) {
+            stopWarmWatch()
+            if (!usingWarmLink) {
+                warmLink?.close()
+                warmLink = null
             }
-            lastWarmLinkRebuild = SystemClock.elapsedRealtime()
-        }
-        if (adapterReceiver == null) {
-            // Connections made before Bluetooth was switched off never come back.
-            val receiver = object : BroadcastReceiver() {
-                override fun onReceive(context: Context, intent: Intent) {
-                    when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1)) {
-                        BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> {
-                            if (warmLink?.gatt !== gatt) { warmLink?.close(); warmLink = null }
-                        }
-                        BluetoothAdapter.STATE_ON -> guardedPost(1_000L) { rebuildWarmLink("bluetooth_on") }
-                    }
+            // Let the pairing owner establish the link. On Samsung a standing
+            // autoConnect can reconnect alone and prevent Google Health from
+            // seeing the Air advertise again, even though Android says connected.
+            val watcher = AirConnectionWatcher(appContext, device) { state ->
+                if (watchedWarmAddress == device.address) {
+                    if (state["connected"] == true) scheduleWarmJoin()
+                    else warmDisconnected()
                 }
             }
+            watchedWarmAddress = device.address
+            warmWatcher = watcher
             try {
-                appContext.registerReceiver(receiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
-                adapterReceiver = receiver
+                watcher.start()
             } catch (_: RuntimeException) {
+                stopWarmWatch()
                 AirTransportDiagnostics.recordLinkRecovery("adapter_watch_failed")
             }
         }
+        joinWarmLink(device)
         if (warmLinkWatchdog == null) {
             val watchdog = object : Runnable {
                 override fun run() {
@@ -1008,6 +992,66 @@ internal class FitbitAirClient(
         }
     }
 
+    private fun stopWarmWatch() {
+        warmJoin?.let(handler::removeCallbacks)
+        warmJoin = null
+        watchedWarmAddress = null
+        warmWatcher?.close()
+        warmWatcher = null
+    }
+
+    private fun warmDisconnected() {
+        warmJoin?.let(handler::removeCallbacks)
+        warmJoin = null
+        if (usingWarmLink) {
+            // The operation owns the handle until its callback or deadline.
+            warmLinkUnresponsive = true
+        } else {
+            cancelWarmLinkRebuild()
+            warmLink?.close()
+            warmLink = null
+        }
+    }
+
+    private fun scheduleWarmJoin(delay: Long = AirWarmLink.SETTLE_MILLIS) {
+        warmJoin?.let(handler::removeCallbacks)
+        warmJoin = object : Runnable {
+            override fun run() {
+                if (warmJoin !== this) return
+                warmJoin = null
+                if (warmLink == null) rebuildWarmLink("connected")
+            }
+        }.also { handler.postDelayed(it, delay) }
+    }
+
+    private fun joinWarmLink(device: BluetoothDevice) {
+        if (warmLink != null || warmJoin != null || !warmLinkWanted || closed || AirTransportLease.isHeld()) return
+        if (AirLinkRelease.remaining(device.address, SystemClock.elapsedRealtime()) > 0) {
+            warmLinkAfterRelease(device.address)
+            return
+        }
+        val idleWait = AirLinkRelease.idleWait(device.address, SystemClock.elapsedRealtime())
+        if (idleWait > 0) return scheduleWarmJoin(idleWait)
+        // Recheck on every path including delayed starts, retries and the watchdog.
+        // An alert can still use connectFresh() when no other client is present.
+        if (!AirConnectionWatcher.isConnected(appContext, device)) return
+        cancelWarmLinkRebuild()
+        try {
+            lateinit var created: AirWarmLink
+            created = AirWarmLink(appContext) { reason ->
+                scheduleWarmLinkRebuild(created, reason)
+            }
+            created.start(device)
+            if (created.gatt != null) {
+                warmLink = created
+                android.util.Log.d("FitbitAir", "warm link joining existing connection")
+            } else AirTransportDiagnostics.recordLinkRecovery("warm_connect_refused")
+        } catch (_: RuntimeException) {
+            AirTransportDiagnostics.recordLinkRecovery("warm_connect_failed")
+        }
+        lastWarmLinkRebuild = SystemClock.elapsedRealtime()
+    }
+
     /** A connected warm link that hears nothing subscribes again, then is replaced ([AirWarmLink.idle]). */
     private fun checkIdleWarmLink(link: AirWarmLink, now: Long) {
         when (link.idleCheck(now)) {
@@ -1033,11 +1077,10 @@ internal class FitbitAirClient(
             AirLinkReset.WarmStep.WAIT -> return warmLinkAfterRelease(device.address)
             AirLinkReset.WarmStep.CONNECT -> Unit
         }
-        android.util.Log.d("FitbitAir", "warm link rebuilt: $reason")
-        AirTransportDiagnostics.recordLinkRecovery("rebuilt_$reason")
         warmLink?.close()
         warmLink = null
         startWarmLink(device)
+        if (warmLink != null) AirTransportDiagnostics.recordLinkRecovery("rebuilt_$reason")
     }
 
     /** Reconnects the warm link once the release of [address] has ended. */
@@ -1234,8 +1277,7 @@ internal class FitbitAirClient(
         warmLinkRebuildAttempts = 0
         warmLinkWatchdog?.let(handler::removeCallbacks)
         warmLinkWatchdog = null
-        adapterReceiver?.let { runCatching { appContext.unregisterReceiver(it) } }
-        adapterReceiver = null
+        stopWarmWatch()
         if (preserveBorrowed && usingWarmLink) return
         if (boostedGatt === warmLink?.gatt) boostedGatt = null
         warmLink?.close()
@@ -1965,8 +2007,7 @@ internal class FitbitAirClient(
             return
         }
         android.util.Log.w("FitbitAir", "Bluetooth service stopped: ${error.javaClass.simpleName}")
-        // Unlike an ordinary disconnect (the warm link reconnects by itself, so it is kept),
-        // this client object is dead: never reuse the borrowed warm link.
+        // A dead binder leaves the borrowed handle unusable.
         if (usingWarmLink) warmLinkUnresponsive = true
         AirTransportDiagnostics.recordLinkRecovery("bluetooth_service_died")
         finishError("GATT_DISCONNECTED", "Android's Bluetooth service stopped; delivery is uncertain.")
@@ -2054,7 +2095,7 @@ internal class FitbitAirClient(
             return
         }
         val reply = pendingResult ?: return
-        if (usingWarmLink && AirCommandFailure.distrustsLink(code)) warmLinkUnresponsive = true
+        if (usingWarmLink && (code.startsWith("GATT_") || AirCommandFailure.distrustsLink(code))) warmLinkUnresponsive = true
         handoff?.let { pending ->
             // The link failed or the handoff errored: release now.
             completeHandoff(pending, "link_lost")
@@ -2284,6 +2325,7 @@ internal class FitbitAirClient(
             // preserve boostedGatt if it belongs to a retained warm link.
             trace.note("linkPriority", "skipped_disconnect")
             if (boostedGatt === closingGatt) boostedGatt = null
+            closingGatt?.device?.address?.let { AirLinkRelease.freshClosed(it, SystemClock.elapsedRealtime()) }
             trace.step("gattDisconnect", closingGatt != null) { closingGatt?.disconnect() }
             trace.step("gattClose", closingGatt != null) { closingGatt?.close() }
         }
@@ -2298,8 +2340,8 @@ internal class FitbitAirClient(
             trace.note("link", "released")
         }
         if (warmLinkWanted && warmLink == null) {
-            // rebuildWarmLink waits out a release itself ([AirLinkReset.warmLinkStep]).
-            guardedPost(1_000L) { if (warmLink == null) rebuildWarmLink("after_fallback") }
+            // The watcher may already have scheduled a join during a fresh command.
+            if (warmJoin == null) scheduleWarmJoin()
         } else {
             val deferred = deferredWarmRebuild
             if (deferred != null) {

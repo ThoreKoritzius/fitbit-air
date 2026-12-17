@@ -51,7 +51,7 @@ internal class AirWarmLink(
 
     private val repair = SubscriptionRepair()
 
-    /** Not ready for [STUCK_MILLIS], although Android should have reconnected. */
+    /** Not ready for [STUCK_MILLIS], despite an attempted attachment. */
     fun isStuck(nowMillis: Long): Boolean = !ready && nowMillis - notReadySince >= STUCK_MILLIS
 
     private fun markNotReady() {
@@ -85,8 +85,9 @@ internal class AirWarmLink(
     val address: String? get() = gatt?.device?.address
 
     fun start(device: BluetoothDevice) {
-        // autoConnect: Android reconnects by itself when the Air returns to range.
-        gatt = device.connectGatt(context, true, callback, BluetoothDevice.TRANSPORT_LE)
+        // Only join an existing link. Never leave a background reconnect request
+        // competing with Google Health after the link disappears.
+        gatt = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
     }
 
     /**
@@ -222,9 +223,9 @@ internal class AirWarmLink(
                     setupRetry?.let(handler::removeCallbacks)
                     setupRetry = null
                     markNotReady()
-                    // Non-zero GATT error (e.g. status 133) on an idle warm link: request a rate-limited rebuild
-                    // instead of waiting 2-5 minutes for the watchdog.
-                    if (status != BluetoothGatt.GATT_SUCCESS && delegate == null) {
+                    // Direct clients cannot reconnect themselves. Also handle a clean
+                    // disconnect when an OEM omits the corresponding ACL broadcast.
+                    if (delegate == null) {
                         onNeedsRebuild("gatt_$status")
                     }
                 }

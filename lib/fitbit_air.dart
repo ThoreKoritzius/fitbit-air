@@ -125,9 +125,9 @@ class FitbitAir {
   ///
   /// Useful for apps that send commands on demand, such as a notification
   /// relay: commands then skip connection setup and start without first
-  /// observing the channel, about a second sooner. The link never writes on
-  /// its own and does not compete with Google Health. Android reconnects it
-  /// when the Air returns to range. Disable it when you no longer need it.
+  /// observing the channel, about a second sooner. After a disconnect, the
+  /// idle relay waits for Android to report a connection before joining it.
+  /// Commands can still connect directly. Disable it when no longer needed.
   static Future<void> keepLinkWarm(bool enabled) async {
     try {
       await _channel.invokeMethod<void>('keepLinkWarm', {'enabled': enabled});

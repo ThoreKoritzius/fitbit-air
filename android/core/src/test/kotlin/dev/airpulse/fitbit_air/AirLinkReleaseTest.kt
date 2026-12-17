@@ -11,6 +11,16 @@ class AirLinkReleaseTest {
 
     @AfterEach fun forget() = AirLinkRelease.reset()
 
+    @Test fun `a fresh command cannot pin its own link through another engine's idle join`() {
+        AirLinkRelease.freshClosed(air, 100)
+        assertEquals(0L, AirLinkRelease.remaining(air, 101))
+        assertEquals(0L, AirLinkRelease.idleWait(other, 101))
+        assertEquals(6_000L, AirLinkRelease.idleWait(air, 4_100))
+        AirLinkRelease.freshClosed(air, 8_000)
+        assertEquals(7_900L, AirLinkRelease.idleWait(air, 10_100))
+        assertEquals(0L, AirLinkRelease.idleWait(air, 18_000))
+    }
+
     @Test fun `a release by one client holds every client in the process back`() {
         // Two clients (one per Flutter engine) and the finder, all listening.
         val heard = mutableListOf<String>()

@@ -90,8 +90,8 @@ internal class AirConnectionWatcher(
         }
 
         fun isConnected(context: Context, device: BluetoothDevice): Boolean = isConnected {
-            val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
-            manager.getConnectionState(device, BluetoothProfile.GATT)
+            val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+            manager?.getConnectionState(device, BluetoothProfile.GATT) ?: BluetoothProfile.STATE_DISCONNECTED
         }
     }
 }

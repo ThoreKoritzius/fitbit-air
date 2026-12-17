@@ -22,6 +22,21 @@ internal object AirLinkRelease {
     private data class Release(val startedAt: Long, var deadline: Long)
 
     private val active = mutableMapOf<String, Release>()
+    private val idleJoins = mutableMapOf<String, Long>()
+
+    /** A fresh command can itself cause ACL_CONNECTED. Give its link time to
+     * disappear before treating it as a persistent connection owned elsewhere.
+     * This only delays idle joins, never the next command. */
+    @Synchronized
+    fun freshClosed(address: String, nowMillis: Long) {
+        idleJoins.entries.removeAll { it.value <= nowMillis }
+        idleJoins[address] = nowMillis + AirLinkReset.RELEASE_MS
+    }
+
+    @Synchronized
+    fun idleWait(address: String, nowMillis: Long): Long =
+        maxOf(0L, (idleJoins[address] ?: 0L) - nowMillis)
+
     private val listeners = LinkedHashSet<Listener>()
     private val shortenListeners = LinkedHashSet<ShortenListener>()
 
@@ -98,6 +113,7 @@ internal object AirLinkRelease {
     @Synchronized
     internal fun reset() {
         active.clear()
+        idleJoins.clear()
         listeners.clear()
         shortenListeners.clear()
     }

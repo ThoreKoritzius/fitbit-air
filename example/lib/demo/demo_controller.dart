@@ -66,7 +66,10 @@ class DemoController extends ChangeNotifier {
   }
 
   Future<void> refreshSignalStrength({bool force = false}) {
+    // Automatic checks must not compete with Google Health to reconnect.
+    // The explicit Check signal action still works when the hint is stale.
     if (!canReadSignal ||
+        (!force && airConnected == false) ||
         (!force &&
             _lastSignalAttempt != null &&
             DateTime.now().difference(_lastSignalAttempt!) <
@@ -144,6 +147,7 @@ class DemoController extends ChangeNotifier {
   bool get _shouldUpdateBattery =>
       !_disposed &&
       _visible &&
+      airConnected != false &&
       setupCompleted &&
       canReadBattery &&
       _batteryRefreshDue &&
@@ -213,6 +217,7 @@ class DemoController extends ChangeNotifier {
   bool get _shouldCheckFirmware =>
       !_disposed &&
       _visible &&
+      airConnected != false &&
       setupCompleted &&
       _deviceIdle &&
       _firmwareDue &&
