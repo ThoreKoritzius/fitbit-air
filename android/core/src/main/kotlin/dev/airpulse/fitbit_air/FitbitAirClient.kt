@@ -1381,7 +1381,7 @@ internal class FitbitAirClient(context: Context) {
         handler.postDelayed(tick, HOLD_TICK_MS)
     }
 
-    private fun startGoldengate(activeGatt: BluetoothGatt, device: BluetoothDevice) {
+    private fun startGoldengate(activeGatt: BluetoothGatt, device: BluetoothDevice, afterDrain: Boolean = false) {
         if (activeGatt !== gatt || txSink != null || nativeInitializing) return
         if (!BundledNativeLoader.isInitialized) {
             nativeInitializing = true
@@ -1389,7 +1389,7 @@ internal class FitbitAirClient(context: Context) {
                 onReady = {
                     gattCallbacks.dispatch(activeGatt) {
                         nativeInitializing = false
-                        if (activeGatt === gatt && txSink == null) startGoldengate(activeGatt, device)
+                        if (activeGatt === gatt && txSink == null) startGoldengate(activeGatt, device, afterDrain = true)
                     }
                 },
                 onError = { error ->
@@ -1403,6 +1403,18 @@ internal class FitbitAirClient(context: Context) {
                     }
                 },
             )
+            return
+        }
+        if (!afterDrain) {
+            // Wait for any queued native closeAsync() from a prior operation or handshake
+            // retry to finish on the native worker before constructing a new Golden Gate Stack.
+            nativeInitializing = true
+            BundledNativeLoader.whenDrained {
+                gattCallbacks.dispatch(activeGatt) {
+                    nativeInitializing = false
+                    if (activeGatt === gatt && txSink == null) startGoldengate(activeGatt, device, afterDrain = true)
+                }
+            }
             return
         }
         try {
@@ -1529,7 +1541,7 @@ internal class FitbitAirClient(context: Context) {
     }
 
     /** Releases the native session off the main thread while keeping the GATT connection. */
-    private fun disposeSession() {
+    private fun disposeSession(onClosed: (() -> Unit)? = null) {
         disposables.clear()
         val closingCapture = secureCapture; secureCapture = null
         val closingEndpoint = endpoint; endpoint = null
@@ -1537,7 +1549,7 @@ internal class FitbitAirClient(context: Context) {
         val closingRx = rxSource; rxSource = null
         val closingTx = txSink; txSink = null
         txQueue.clear()
-        BundledNativeLoader.closeAsync(closingCapture, closingEndpoint, closingStack, closingRx, closingTx)
+        BundledNativeLoader.closeAsync(closingCapture, closingEndpoint, closingStack, closingRx, closingTx, onClosed = onClosed)
     }
 
     @SuppressLint("MissingPermission")
@@ -2037,8 +2049,18 @@ internal class FitbitAirClient(context: Context) {
         val deadline = Runnable { completeHandoff(pending, "deadline") }
         pending.deadline = deadline
         handler.postDelayed(deadline, HANDOFF_TIMEOUT_MS)
+        // Wait for the previous Stack's native resources to finish closing on the
+        // serialized worker before constructing the handoff Stack; creating two
+        // Stacks concurrently fails in Golden Gate and leaves Google Health out of sync.
+        disposeSession {
+            handler.post { startHandoffStack(pending, activeGatt, device) }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startHandoffStack(pending: Handoff, activeGatt: BluetoothGatt, device: BluetoothDevice) {
+        if (handoff !== pending || gatt !== activeGatt || closed) return
         try {
-            disposeSession()
             val sink = TxSink()
             txSink = sink
             val source = RxSource()
@@ -2052,7 +2074,10 @@ internal class FitbitAirClient(context: Context) {
                     txQueue.add(data)
                     writeNextPacket(activeGatt)
                 }
-            }, { handler.post { completeHandoff(pending, "failed") } }))
+            }, { error ->
+                android.util.Log.w("FitbitAir", "handoff TX failed: ${error.javaClass.simpleName}: ${error.message}")
+                handler.post { completeHandoff(pending, "failed") }
+            }))
             val kick = Stack(BluetoothAddressNodeKey(device.address), sink.thisPointer, source.thisPointer, DtlsSocketNetifGattlink(), false, RefusingTlsKeyResolver)
             stack = kick
             disposables.add(kick.stackEventObservable.subscribe({ event ->
@@ -2069,6 +2094,7 @@ internal class FitbitAirClient(context: Context) {
             }, { }))
             kick.start()
         } catch (error: Throwable) {
+            android.util.Log.w("FitbitAir", "handoff setup failed: ${error.javaClass.simpleName}: ${error.message}")
             completeHandoff(pending, "failed")
         }
     }

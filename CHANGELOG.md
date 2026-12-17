@@ -12,6 +12,13 @@ Air Relay only; the `fitbit_air` package is not republished.
   Android's actual ACL disconnect broadcast (with a 2.5-second minimum hold, a
   brief settle window, and a 10-second cap) so recovery works across phone
   manufacturers without regressing faster stacks.
+- **Fixed: Google Health sync failing after an Air Relay command.** Native
+  Golden Gate teardown ran asynchronously while the channel handoff (and
+  handshake retries) immediately created a new `Stack`, causing the handoff to
+  fail before resetting the Air's DTLS session and leaving Google Health on
+  mismatched session keys (error 3000 / invalid MAC). Air Relay now waits for
+  the serialized native teardown to finish before opening the handoff or next
+  session `Stack`.
 
 ## 0.6.0
 

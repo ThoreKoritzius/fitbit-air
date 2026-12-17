@@ -54,13 +54,27 @@ internal object BundledNativeLoader {
         }
     }
 
-    /** Closes native resources in order on the serialized native worker thread. */
-    fun closeAsync(vararg resources: Closeable?, executor: Executor = worker) {
-        if (resources.all { it == null }) return
+    /**
+     * Closes native resources in order on the serialized native worker thread,
+     * then optionally runs [onClosed] on that same thread once teardown is done.
+     */
+    fun closeAsync(
+        vararg resources: Closeable?,
+        executor: Executor = worker,
+        onClosed: (() -> Unit)? = null,
+    ) {
+        val hasResources = resources.any { it != null }
+        if (!hasResources && onClosed == null) return
         executor.execute {
             for (resource in resources) {
                 if (resource != null) runCatching { resource.close() }
             }
+            onClosed?.invoke()
         }
+    }
+
+    /** Runs [action] on the native worker thread after every queued close has finished. */
+    fun whenDrained(executor: Executor = worker, action: () -> Unit) {
+        executor.execute(action)
     }
 }
