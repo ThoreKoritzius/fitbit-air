@@ -57,3 +57,22 @@ internal object AirTransportDiagnostics {
         "lastLinkRecoveryAtMillis" to lastLinkRecoveryAtMillis,
     )
 }
+
+/** Elapsed milestones for one native operation, never payloads, identifiers or wall times.
+ * The first POST is the request, not proof the wearer felt it. */
+internal class AirCommandTiming(private val clock: () -> Long) {
+    private val start = clock()
+    private val first = linkedMapOf<Stage, Long>()
+    enum class Stage(val label: String) {
+        LINK("linkReadyMs"), HANDSHAKE("handshakeStartMs"), SESSION("sessionReadyMs"),
+        POST("firstWriteMs"), HANDOFF("handoffStartMs"), FINISH("transportEndMs")
+    }
+
+    @Synchronized fun mark(stage: Stage) {
+        if (stage !in first) first[stage] = clock() - start
+    }
+
+    @Synchronized fun appendTo(trace: AirCleanupTrace) {
+        first.forEach { (stage, elapsed) -> trace.note(stage.label, elapsed.toString()) }
+    }
+}

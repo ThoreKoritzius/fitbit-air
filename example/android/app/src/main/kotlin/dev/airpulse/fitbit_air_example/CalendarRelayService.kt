@@ -564,13 +564,13 @@ class CalendarRelayService : Service() {
         choices[id] = RelayBurstChoice(match, System.currentTimeMillis(), ringingCall, reminder)
         record(id, sbnPackage, postedAt, "detected", match = match)
         val now = System.currentTimeMillis()
-        when (val decision = coalescer.onAlert(id, now)) {
+        when (val decision = coalescer.onAlert(id, now, call = ringingCall != null)) {
             RelayCoalescer.Decision.DispatchNow -> dispatch(id, sbnPackage, postedAt, postedAt + 30_000, match, ringingCall)
             is RelayCoalescer.Decision.Merged -> {
                 if (!holdingFollowUp) { holdingFollowUp = true; begin() }
                 inFlight[id] = sbnPackage to postedAt
                 record(id, sbnPackage, postedAt, "merged", match = match)
-                decision.scheduleAtMillis?.let { handler.postDelayed(followUp, maxOf(0, it - now)) }
+                scheduleFollowUp(decision.scheduleAtMillis, now)
             }
         }
     }
@@ -590,6 +590,12 @@ class CalendarRelayService : Service() {
             inFlight.remove(id)?.let { (source, postedAt) -> record(id, source, postedAt, reason) }
         }
         if (holdingFollowUp) { holdingFollowUp = false; end() }
+    }
+
+    private fun scheduleFollowUp(deadline: Long?, now: Long) {
+        if (deadline == null || stopping) return
+        handler.removeCallbacks(followUp)
+        handler.postDelayed(followUp, maxOf(0L, deadline - now))
     }
 
     private fun sendFollowUp() {
@@ -626,9 +632,12 @@ class CalendarRelayService : Service() {
             val id = nextId()
             dispatch(id, winner.second.first, winner.second.second, winner.second.second + 30_000,
                 winner.third.match, winner.third.ringingCall)
-        } else coalescer.onFinished(now)
-        holdingFollowUp = false
-        end()
+        } else scheduleFollowUp(coalescer.onSkipped(now), now)
+        // A call can leave ordinary alerts waiting. Keep their wake lock until drained.
+        if (!coalescer.hasFollowUp && holdingFollowUp) {
+            holdingFollowUp = false
+            end()
+        }
     }
 
     internal fun readBattery(reply: MethodChannel.Result) = readDeviceStatus("readBattery", reply)
@@ -678,7 +687,8 @@ class CalendarRelayService : Service() {
             ringingCall?.let { RelayCallSignals.outcome(it.key, "air_${result.stage}${result.errorCode?.let { c -> ":$c" } ?: ""}") }
             saveOutcome("Haptic ${result.stage}${result.errorCode?.let { ": $it" } ?: ""}.")
             val now = System.currentTimeMillis()
-            coalescer.onFinished(now)?.let { if (!stopping) handler.postDelayed(followUp, maxOf(0, it - now)) }
+            val next = if (result.skippedBeforeTransport) coalescer.onSkipped(now) else coalescer.onFinished(now)
+            scheduleFollowUp(next, now)
             end()
         }
         val config = RelayRuleStore.read(this)
@@ -687,13 +697,14 @@ class CalendarRelayService : Service() {
             ?: "phone_awake".takeIf { sbnPackage != null && ringingCall == null && phoneAwake(settings) }
         val skip = silence ?: ringingCall?.let { callSkipReason(config, sbnPackage, it) }
         if (skip != null || System.currentTimeMillis() >= expiresAt) {
-            finished(RelayWorkerResult(skip ?: "expired", null)); return
+            finished(RelayWorkerResult(skip ?: "expired", null, skippedBeforeTransport = true)); return
         }
         if (ringingCall != null && config.calls.ring) {
             // Ring along with the phone until the call stops ringing.
             activeRing = ringingCall
             channel?.invokeMethod("ring", mapOf(
                 "intensity" to null, "gapMillis" to RING_GAP_MS, "maxMillis" to RING_MAX_MS,
+                "expiresAt" to expiresAt,
             ), object : MethodChannel.Result {
                 override fun success(result: Any?) { activeRing = null; finished(RelayWorkerResult.decode(result)) }
                 override fun error(code: String, message: String?, details: Any?) { activeRing = null; finished(RelayWorkerResult("failed", "WORKER_ERROR")) }
@@ -810,6 +821,7 @@ class CalendarRelayService : Service() {
         replies.forEach { it(RelayWorkerResult("failed", "SERVICE_STOPPED")) }
         unregisterReceiver(clockReceiver)
         handler.removeCallbacks(silenceTick)
+        val rebound = active === this && CalendarNotificationListener.takeDeferredResume()
         if (active === this) active = null
         handler.removeCallbacks(watchdog)
         handler.removeCallbacks(followUp)
@@ -819,6 +831,12 @@ class CalendarRelayService : Service() {
         engine = null
         releaseWakeLock()
         stopForeground(STOP_FOREGROUND_REMOVE)
+        if (rebound && resumeAfterStop == null) {
+            val context = applicationContext
+            handler.post {
+                if (CalendarNotificationListener.connected) RelayAutoResume.resume(context, "listener")
+            }
+        }
         resumeAfterStop?.let { reason ->
             val context = applicationContext
             handler.postDelayed({ RelayAutoResume.resume(context, reason) }, 2_000L)
@@ -848,6 +866,7 @@ class CalendarRelayService : Service() {
         private var starting = false
         private var cancelStart = false
         val isRunning: Boolean get() = active != null || starting
+        val isStopping: Boolean get() = active?.stopping == true
 
         fun start(context: Context, resumeReason: String? = null) {
             if (active != null || starting) return

@@ -110,7 +110,7 @@ class AirHapticDispatchResult {
   final AirHapticDispatchStatus status;
   final FitbitAirException? error;
 
-  /// 2 when the command was retried after a failure that reached nothing on
+  /// 0 for expiry before dispatch, 2 when the command was retried after a failure that reached nothing on
   /// the Air; see [AirHapticDispatcher.retryUnsent].
   final int attempts;
 }
@@ -215,9 +215,19 @@ class AirHapticDispatcher {
         final pending = _queue.removeFirst();
         final lastFinished = _lastFinished;
         if (lastFinished != null) {
-          final wait = lastFinished
-              .add(minimumInterval)
-              .difference(clock.now());
+          final earliest = lastFinished.add(minimumInterval);
+          final wait = earliest.difference(clock.now());
+          if (wait > Duration.zero &&
+              !earliest.isBefore(pending.command.expiresAt)) {
+            _pendingIds.remove(pending.command.id);
+            pending.completer.complete(
+              const AirHapticDispatchResult(
+                AirHapticDispatchStatus.expired,
+                attempts: 0,
+              ),
+            );
+            continue;
+          }
           await _pause(wait);
         }
         var result = const AirHapticDispatchResult(
@@ -229,14 +239,24 @@ class AirHapticDispatcher {
           if (retryUnsent &&
               result.status == AirHapticDispatchStatus.failed &&
               unsentErrorCodes.contains(code)) {
-            await _pause(retryDelay);
-            if (!_closed) {
-              final retried = await _attempt(pending.command);
-              result = AirHapticDispatchResult(
-                retried.status,
-                error: retried.error,
-                attempts: 2,
+            // Do not block fresh work behind a retry that cannot start in time.
+            if (!clock
+                .now()
+                .add(retryDelay)
+                .isBefore(pending.command.expiresAt)) {
+              result = const AirHapticDispatchResult(
+                AirHapticDispatchStatus.expired,
               );
+            } else {
+              await _pause(retryDelay);
+              if (!_closed) {
+                final retried = await _attempt(pending.command);
+                result = AirHapticDispatchResult(
+                  retried.status,
+                  error: retried.error,
+                  attempts: 1 + retried.attempts,
+                );
+              }
             }
           }
         }
@@ -261,7 +281,10 @@ class AirHapticDispatcher {
 
   Future<AirHapticDispatchResult> _attempt(AirHapticCommand command) async {
     if (!clock.now().isBefore(command.expiresAt)) {
-      return const AirHapticDispatchResult(AirHapticDispatchStatus.expired);
+      return const AirHapticDispatchResult(
+        AirHapticDispatchStatus.expired,
+        attempts: 0,
+      );
     }
     try {
       if (command.kind == AirHapticKind.tap) {
@@ -293,7 +316,10 @@ class AirHapticDispatcher {
       return const AirHapticDispatchResult(AirHapticDispatchStatus.completed);
     } on FitbitAirException catch (error) {
       if (error.code == 'COMMAND_EXPIRED') {
-        return const AirHapticDispatchResult(AirHapticDispatchStatus.expired);
+        return const AirHapticDispatchResult(
+          AirHapticDispatchStatus.expired,
+          attempts: 0,
+        );
       }
       return AirHapticDispatchResult(
         AirHapticDispatchStatus.failed,
@@ -311,7 +337,7 @@ class AirHapticDispatcher {
 
   static Future<AirHapticDispatchResult> _result(
     AirHapticDispatchStatus status,
-  ) => Future.value(AirHapticDispatchResult(status));
+  ) => Future.value(AirHapticDispatchResult(status, attempts: 0));
 }
 
 class _PendingCommand {

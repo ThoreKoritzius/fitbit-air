@@ -129,6 +129,13 @@ includes queue time and Bluetooth setup. `verified` is a protocol receipt, not
 proof someone felt vibration. A process killed without cleanup can leave a
 `queued` entry without a terminal result; do not infer delivery or replay it.
 
+The last 16 cleanup records in this process can include elapsed milliseconds
+from native operation start to link readiness, handshake, secure session,
+first settings write request, handoff and completion. Missing stages stay
+absent. The first request time excludes upstream queueing and does not
+measure physical vibration onset. Retries and later pulses do not replace
+the first recorded milestone.
+
 ## Running integration scenarios on a Mac or test machine
 
 Run from `example/`, with a connected Android phone, the Air already paired in
@@ -271,7 +278,9 @@ Quiet hours action): status, a 24-hour bar of the window, and the schedule,
 saved on every change. Stable keys: `quiet-hours-page`, `quiet-day`,
 `quiet-status`, `quiet-enabled`, `quiet-start`, `quiet-end`.
 
-A ringing call takes priority over messages in the same queued burst. If a
+A ringing call skips the message cooldown. If another vibration is running,
+the call waits for that command and handover to finish. Queued messages
+keep their original expiry and stay on the ordinary cooldown. If a
 call stops ringing before dispatch, its vibration is skipped. Pause and quiet
 hours apply, except to calls let through under *During quiet hours*; "Only when
 the screen is off" does not, because a ringing call
@@ -437,7 +446,7 @@ uses the app rule, subject to the selected-chat allowlist. Choosing or forgettin
 chats and capture still requires a stopped relay; app and vibration edits apply
 to new alerts while running. In-flight commands keep their captured preset.
 
-The existing 15-second transport cooldown is retained. A follow-up combines
+Ordinary alerts retain the 15-second transport cooldown. A follow-up combines
 fresh alerts, preferring chat-specific presets over app presets and the newest
 match for equal specificity. It does not send a vibration for each merged
 notification. Muted or restricted-out alerts cannot win a burst. Stop, pause
