@@ -130,6 +130,8 @@ class AirStatusStrip extends StatelessWidget {
                     ? '${battery.percent}%'
                     : state.batteryPending
                     ? 'Checking battery…'
+                    : state.batteryUnavailable
+                    ? 'Google Health'
                     : state.batteryError != null
                     ? 'Battery · Retry'
                     : 'Battery',
@@ -162,42 +164,91 @@ class AirStatusStrip extends StatelessWidget {
                 style: Theme.of(context).textTheme.titleLarge,
               ),
               const SizedBox(height: 16),
-              Text(
-                state.battery == null
-                    ? 'No reading yet'
-                    : '${state.battery!.percent}%',
-                style: Theme.of(context).textTheme.displayMedium,
-              ),
-              Text(readingAge(state.batteryReadAt)),
-              if (state.battery?.onCharger == true)
-                const Text('On charger when checked'),
-              const SizedBox(height: 16),
-              Text(
-                state.relayStopping
-                    ? 'Waiting for notifications to stop.'
-                    : state.batteryReadAt != null &&
-                          DateTime.now().difference(state.batteryReadAt!) <
-                              const Duration(minutes: 1)
-                    ? 'Up to date. You can check again in a minute.'
-                    : 'Updates automatically while this app is open. Battery checks share the notification queue.',
-              ),
-              if (state.batteryError != null) ...[
-                const SizedBox(height: 8),
-                Text(state.batteryError!),
-              ],
-              const SizedBox(height: 20),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  key: const ValueKey('refresh-battery'),
-                  onPressed: state.canReadBattery ? state.refreshBattery : null,
-                  child: Text(
-                    state.batteryReading
-                        ? 'Checking battery…'
-                        : 'Update battery',
+              if (state.batteryUnavailable) ...[
+                Text(
+                  DemoController.batteryFailureMessage('BATTERY_ACCESS_DENIED'),
+                ),
+                if (state.firmware != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'Firmware ${state.firmware}',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+                const SizedBox(height: 20),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: () async {
+                      final opened = await state.openGoogleHealth();
+                      if (!opened && context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Google Health could not be opened on this phone.',
+                            ),
+                          ),
+                        );
+                        Navigator.pop(context);
+                      }
+                    },
+                    icon: const Icon(Icons.open_in_new),
+                    label: const Text('Open Google Health'),
                   ),
                 ),
-              ),
+              ] else ...[
+                Text(
+                  state.battery == null
+                      ? 'No reading yet'
+                      : '${state.battery!.percent}%',
+                  style: Theme.of(context).textTheme.displayMedium,
+                ),
+                if (state.batteryReadAt != null)
+                  Text(readingAge(state.batteryReadAt)),
+                if (state.battery?.onCharger == true)
+                  const Text('On charger when checked'),
+                const SizedBox(height: 16),
+                Text(
+                  state.relayStopping
+                      ? 'Waiting for notifications to stop.'
+                      : state.batteryReadAt != null &&
+                            DateTime.now().difference(state.batteryReadAt!) <
+                                const Duration(minutes: 1)
+                      ? 'Up to date. You can check again in a minute.'
+                      : 'Updates automatically while this app is open. Battery checks share the notification queue.',
+                ),
+                if (state.batteryError != null) ...[
+                  const SizedBox(height: 8),
+                  Text(state.batteryError!),
+                  if (state.batteryErrorCode case final code?
+                      when code != 'BUSY') ...[
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Signal strength uses Bluetooth directly. Battery readings also need a secure connection to your Air.',
+                    ),
+                    const SizedBox(height: 8),
+                    SelectableText(
+                      'Battery check · $code',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ],
+                const SizedBox(height: 20),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    key: const ValueKey('refresh-battery'),
+                    onPressed: state.canReadBattery
+                        ? state.refreshBattery
+                        : null,
+                    child: Text(
+                      state.batteryReading
+                          ? 'Checking battery…'
+                          : 'Update battery',
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
         ),

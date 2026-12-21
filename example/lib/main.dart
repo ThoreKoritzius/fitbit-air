@@ -133,7 +133,10 @@ Future<void> airCalendarRelay() async {
         }
         if (call.method == 'readDeviceInfo') {
           final info = await operations.run(FitbitAir.readDeviceInfo);
-          return {'firmware': info.firmware};
+          return {
+            'firmware': info.firmware,
+            'batteryPercent': info.batteryPercent,
+          };
         }
         final value = await operations.run(FitbitAir.readBattery);
         return {'percent': value.percent, 'onCharger': value.onCharger};
@@ -150,6 +153,7 @@ Future<void> airCalendarRelay() async {
           expiresAt: DateTime.fromMillisecondsSinceEpoch(
             args['expiresAt']! as int,
           ),
+          tapCount: args['kind'] == 'tap' ? (args['pulses'] as int? ?? 1) : 1,
           kind: args['kind'] == 'tap'
               ? AirHapticKind.tap
               : AirHapticKind.preview,
@@ -885,6 +889,7 @@ class _DemoPageState extends State<DemoPage> with WidgetsBindingObserver {
   Future<void> _readDeviceInfo() async {
     await _run('Reading device information…', () async {
       final info = await FitbitAir.readDeviceInfo();
+      await _controller.recordFirmware(info.firmware);
       if (mounted) setState(() => _deviceInfo = info);
       _controller.observe('device_info', {
         'model': info.model,
@@ -970,7 +975,7 @@ class _DemoPageState extends State<DemoPage> with WidgetsBindingObserver {
     DeviceOverview(
       controller: _controller,
       model: _deviceInfo?.model,
-      firmware: _deviceInfo?.firmware ?? _controller.firmware,
+      firmware: _controller.firmware ?? _deviceInfo?.firmware,
     ),
     const SizedBox(height: 12),
     // Moved here from Home: a check of the Air, not an everyday action.

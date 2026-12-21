@@ -4,6 +4,12 @@ Air Relay only; the `fitbit_air` package is not republished.
 
 ### Air Relay
 
+- Choose three or four pulses alongside the existing one and two. Try it starts
+  immediately when the relay is idle, even just after another preview.
+- Firmware 67.20001.254.14 still supports vibration alerts on the tested Air,
+  but denies the battery read. Air Relay now points to Google Health and clears
+  outdated readings when the firmware changes. No account or network access added.
+
 - **Reconnecting after Bluetooth restarts.** The idle relay waits for an
   established link so Google Health can reconnect first. Alerts can still
   connect directly. Automatic device checks pause while the Air is offline.

@@ -28,6 +28,54 @@ void main() {
   });
   tearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
+  for (final count in [3, 4]) {
+    test(
+      'a $count-pulse pattern uses one tap operation with its original deadline',
+      () async {
+        final deadline = clock.now().add(const Duration(minutes: 1));
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          calls.add(call.method);
+          expect(call.arguments, {
+            'pulses': count,
+            'expiresAtMillis': deadline.millisecondsSinceEpoch,
+          });
+          return {'intensity': 2, 'verified': true, 'pulses': count};
+        });
+        final dispatcher = AirHapticDispatcher();
+        final result = await dispatcher.submit(
+          AirHapticCommand(
+            id: 'pattern',
+            expiresAt: deadline,
+            kind: AirHapticKind.tap,
+            tapCount: count,
+          ),
+        );
+        expect(result.status, AirHapticDispatchStatus.completed);
+        expect(calls, ['tap']);
+        dispatcher.close();
+      },
+    );
+  }
+
+  test('partial pattern cannot be reported as verified or replayed', () async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.method);
+      return {'intensity': 2, 'verified': true, 'pulses': 1};
+    });
+    final dispatcher = AirHapticDispatcher();
+    final result = await dispatcher.submit(
+      AirHapticCommand(
+        id: 'partial',
+        expiresAt: clock.now().add(const Duration(minutes: 1)),
+        kind: AirHapticKind.tap,
+        tapCount: 4,
+      ),
+    );
+    expect(result.error?.code, 'UNVERIFIED');
+    expect(calls, ['tap']);
+    dispatcher.close();
+  });
+
   test(
     'explicit strength reaches a tap and cannot be attached to other kinds',
     () async {

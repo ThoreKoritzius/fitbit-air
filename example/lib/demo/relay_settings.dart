@@ -6,12 +6,21 @@ enum VibrationPreset {
   low('low', 'One pulse · Low', 'Your Air stays on low afterwards'),
   high('high', 'One pulse · High', 'Your Air stays on high afterwards'),
   doublePulse('double', 'Two pulses', 'Sets your own strength back'),
+  triple('triple', 'Three pulses', 'At your Air’s current strength'),
+  quadruple('quadruple', 'Four pulses', 'At your Air’s current strength'),
   mute('mute', 'Silent', 'No vibration');
 
   const VibrationPreset(this.id, this.label, this.description);
   final String id;
   final String label;
   final String description;
+  int get pulses => switch (this) {
+    mute => 0,
+    doublePulse => 2,
+    triple => 3,
+    quadruple => 4,
+    _ => 1,
+  };
   HapticIntensity? get intensity => switch (this) {
     low => HapticIntensity.low,
     high => HapticIntensity.high,

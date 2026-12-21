@@ -132,9 +132,27 @@ class DemoController extends ChangeNotifier {
   static const batteryResumeFreshness = Duration(minutes: 15);
   DateTime? _batteryResumedAt;
 
+  static const restrictedFirmware = '67.20001.254.14';
+  String? _deniedFirmware;
+  bool get _standardOnly =>
+      firmware != null &&
+      (firmware == restrictedFirmware || firmware == _deniedFirmware);
+  bool get batteryUnavailable =>
+      battery == null &&
+      (_standardOnly || batteryErrorCode == 'BATTERY_ACCESS_DENIED');
+
+  Future<bool> openGoogleHealth() async {
+    try {
+      return await channel.invokeMethod<bool>('openGoogleHealth') ?? false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   bool get batteryStale =>
       battery != null &&
-      (batteryReadAt == null ||
+      (batteryError != null ||
+          batteryReadAt == null ||
           DateTime.now().difference(batteryReadAt!) >= batteryFreshness);
 
   bool get _batteryRefreshDue =>
@@ -150,6 +168,7 @@ class DemoController extends ChangeNotifier {
       airConnected != false &&
       setupCompleted &&
       canReadBattery &&
+      !batteryUnavailable &&
       _batteryRefreshDue &&
       (_lastBatteryAttempt == null ||
           DateTime.now().difference(_lastBatteryAttempt!) >=
@@ -197,8 +216,7 @@ class DemoController extends ChangeNotifier {
     return task.whenComplete(() => _deviceReadInFlight = null);
   }
 
-  /// Air firmware from the last device read; checked at most daily, with a
-  /// battery read when one is due, otherwise on its own while visible.
+  /// Refresh on launch, after reconnect, and periodically while visible.
   String? firmware;
   DateTime? firmwareReadAt;
   String? dismissedFirmware;
@@ -208,9 +226,11 @@ class DemoController extends ChangeNotifier {
   String? workingFirmware;
   DateTime? _lastFirmwareAttempt;
   Timer? _firmwareTimer;
-  static const firmwareFreshness = Duration(days: 1);
+  static const firmwareFreshness = Duration(hours: 1);
+  bool _verifyFirmware = false;
 
   bool get _firmwareDue =>
+      _verifyFirmware ||
       firmwareReadAt == null ||
       DateTime.now().difference(firmwareReadAt!) >= firmwareFreshness;
 
@@ -234,7 +254,7 @@ class DemoController extends ChangeNotifier {
     _firmwareTimer ??= Timer(const Duration(seconds: 5), () {
       _firmwareTimer = null;
       if (!_shouldCheckFirmware) return;
-      final task = _readFirmwareIfDue().whenComplete(_changed);
+      final task = _readFirmwareIfDue().then<void>((_) => _changed());
       _deviceReadInFlight = task;
       unawaited(task.whenComplete(() => _deviceReadInFlight = null));
     });
@@ -249,6 +269,7 @@ class DemoController extends ChangeNotifier {
   /// An untested firmware that has not worked here yet and was not dismissed.
   bool get showFirmwareNotice =>
       firmwareTested == false &&
+      !batteryUnavailable &&
       !firmwareWorks &&
       dismissedFirmware != firmware;
 
@@ -277,29 +298,65 @@ class DemoController extends ChangeNotifier {
     }
   }
 
-  Future<void> _readFirmwareIfDue() async {
-    if (!_firmwareDue) return;
-    _lastFirmwareAttempt = DateTime.now();
+  Future<void> _invalidateBattery() async {
+    battery = null;
+    batteryReadAt = null;
     try {
-      final Object? value;
-      if (relayRunning) {
-        final info = await channel
-            .invokeMapMethod<String, Object?>('readRelayDeviceInfo')
-            .timeout(const Duration(seconds: 30));
-        value = info?['firmware'];
-      } else {
-        value = (await FitbitAir.readDeviceInfo()).firmware;
-      }
-      if (value is! String || value.isEmpty || value.length > 64) return;
-      firmware = value;
-      firmwareReadAt = DateTime.now();
+      await channel.invokeMethod<void>('invalidateBattery', {
+        'deniedFirmware': _deniedFirmware,
+      });
+    } on PlatformException {
+      // The old reading is still removed from the current view.
+    }
+  }
+
+  Future<void> recordFirmware(String? value) async {
+    if (value == null || value.isEmpty || value.length > 64) return;
+    final changed = value != firmware;
+    firmware = value;
+    firmwareReadAt = DateTime.now();
+    _verifyFirmware = false;
+    if (changed) {
+      batteryError = null;
+      batteryErrorCode = null;
+      _lastBatteryAttempt = null;
+      if (_deniedFirmware != value) _deniedFirmware = null;
+      await _invalidateBattery();
+    }
+    _changed();
+    try {
       await channel.invokeMethod<void>('saveDevice', {
         'firmware': value,
         'readAt': firmwareReadAt!.millisecondsSinceEpoch,
       });
-    } catch (_) {
-      // Retried with the next battery read; the firmware is informational.
+    } on PlatformException {
+      // A future launch will check again.
     }
+  }
+
+  Future<int?> _readFirmwareIfDue({bool force = false}) async {
+    if (!force && !_firmwareDue) return null;
+    _lastFirmwareAttempt = DateTime.now();
+    try {
+      final String? value;
+      final int? level;
+      if (relayRunning) {
+        final info = await channel
+            .invokeMapMethod<String, Object?>('readRelayDeviceInfo')
+            .timeout(const Duration(seconds: 30));
+        value = info?['firmware'] as String?;
+        level = info?['batteryPercent'] as int?;
+      } else {
+        final info = await FitbitAir.readDeviceInfo();
+        value = info.firmware;
+        level = info.batteryPercent;
+      }
+      await recordFirmware(value);
+      if (level != null && level >= 0 && level <= 100) return level;
+    } catch (_) {
+      // The firmware check is independent of secure battery support.
+    }
+    return null;
   }
 
   /// Consecutive unconfirmed alerts, newest first, ignoring skipped ones.
@@ -341,6 +398,29 @@ class DemoController extends ChangeNotifier {
   Future<void> openPrivacyPolicy() =>
       channel.invokeMethod<void>('openRepository', {'page': 'privacy'});
 
+  static String batteryFailureMessage(String code) => switch (code) {
+    'BATTERY_ACCESS_DENIED' =>
+      'This firmware doesn’t share battery level with Air Relay. Check Google Health for the latest reading.',
+    'BATTERY_REJECTED' =>
+      'Your Air declined the battery request. Check for an Air Relay update.',
+    'BATTERY_FORMAT' =>
+      'Air Relay couldn’t read the battery data your Air returned. Check for an Air Relay update.',
+    'HANDSHAKE_TIMEOUT' ||
+    'DTLS' ||
+    'AIR_NO_REPLY' ||
+    'BATTERY_TIMEOUT' ||
+    'TIMEOUT' =>
+      'The secure battery check didn’t finish. Let Google Health finish syncing, then try again.',
+    'BLUETOOTH_PERMISSION' =>
+      'Allow Nearby devices access to check the battery.',
+    'GATT_CONNECT' ||
+    'GATT_DISCONNECTED' ||
+    'AIR_NOT_FOUND' ||
+    'BLUETOOTH_OFF' =>
+      'Check that your Air is connected in Google Health, then try again.',
+    _ => 'Could not update. Tap to try again.',
+  };
+
   Future<void> _readBattery() async {
     _lastBatteryAttempt = DateTime.now();
     batteryReading = true;
@@ -348,7 +428,14 @@ class DemoController extends ChangeNotifier {
     batteryErrorCode = null;
     _changed();
     try {
-      final value = relayRunning
+      final standard = await _readFirmwareIfDue(force: _standardOnly);
+      if (standard == null && _standardOnly) {
+        await _invalidateBattery();
+        return;
+      }
+      final value = standard != null
+          ? AirBattery(percent: standard)
+          : relayRunning
           ? AirBattery.fromMap(
               Map<String, Object?>.from(
                 (await channel
@@ -374,8 +461,7 @@ class DemoController extends ChangeNotifier {
         batteryError =
             'Updated, but could not save this reading for next time.';
       }
-      await _readFirmwareIfDue();
-      await _markFirmwareWorking();
+      if (standard == null) await _markFirmwareWorking();
     } on PlatformException catch (error) {
       batteryErrorCode = error.code;
       if (error.code == 'BUSY') {
@@ -385,15 +471,20 @@ class DemoController extends ChangeNotifier {
         batteryError =
             'Waiting for notification delivery. Will try again shortly.';
       } else {
-        batteryError = 'Could not update. Tap to try again.';
+        batteryError = batteryFailureMessage(error.code);
       }
     } on FitbitAirException catch (error) {
       batteryErrorCode = error.code;
-      batteryError = 'Could not update. Tap to try again.';
+      batteryError = batteryFailureMessage(error.code);
     } catch (_) {
       batteryErrorCode = 'READ_FAILED';
       batteryError = 'Could not update. Tap to try again.';
     } finally {
+      if (batteryErrorCode == 'BATTERY_ACCESS_DENIED') {
+        await _readFirmwareIfDue(force: true);
+        _deniedFirmware = firmware;
+        await _invalidateBattery();
+      }
       batteryReading = false;
       _changed();
     }
@@ -547,6 +638,7 @@ class DemoController extends ChangeNotifier {
       final cache = await channel.invokeMapMethod<String, Object?>(
         'batteryCache',
       );
+      _deniedFirmware = cache?['deniedFirmware'] as String?;
       final percent = cache?['percent'];
       final readAt = cache?['readAt'];
       if (percent is int &&
@@ -570,6 +662,8 @@ class DemoController extends ChangeNotifier {
       );
       final readAt = device?['readAt'];
       firmware = device?['firmware'] as String?;
+      _verifyFirmware = firmware != null;
+      if (_standardOnly && battery != null) await _invalidateBattery();
       if (firmware != null && readAt is int && readAt > 0) {
         firmwareReadAt = DateTime.fromMillisecondsSinceEpoch(readAt);
       }
@@ -624,6 +718,9 @@ class DemoController extends ChangeNotifier {
     }
     _connection = FitbitAir.watchConnection().listen(
       (event) {
+        if (airConnected == false && event.connected == true) {
+          _verifyFirmware = true;
+        }
         airConnected = event.connected;
         _scheduleBatteryUpdate();
         _changed();
@@ -1038,7 +1135,10 @@ class DemoController extends ChangeNotifier {
             );
           }
         } else {
-          final result = await FitbitAir.tap(intensity: preset.intensity);
+          final result = await FitbitAir.tap(
+            intensity: preset.intensity,
+            pulses: preset.pulses,
+          );
           if (!result.verified) {
             throw const FitbitAirException(
               'UNVERIFIED',

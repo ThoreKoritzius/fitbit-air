@@ -109,12 +109,10 @@ class AboutPage extends StatelessWidget {
                   return ListTile(
                     key: const ValueKey('about-firmware'),
                     leading: Icon(
-                      ok == false
-                          ? Icons.warning_amber_rounded
-                          : Icons.verified_outlined,
-                      color: ok == false
-                          ? theme.colorScheme.error
-                          : theme.colorScheme.primary,
+                      ok == true || controller.firmwareWorks
+                          ? Icons.verified_outlined
+                          : Icons.info_outline,
+                      color: theme.colorScheme.primary,
                     ),
                     title: Text(
                       firmware == null
@@ -122,10 +120,14 @@ class AboutPage extends StatelessWidget {
                           : 'Firmware $firmware',
                     ),
                     subtitle: Text(
-                      ok == true
+                      controller.batteryUnavailable
+                          ? 'Check battery in Google Health. Vibration alerts use a separate request.'
+                          : ok == true
                           ? 'Tested with this version'
+                          : controller.firmwareWorks
+                          ? 'Secure connection verified on this Air.'
                           : ok == false
-                          ? 'Not tested yet. Tested with $tested.'
+                          ? 'Compatibility unverified. You can still check the battery and try a vibration.'
                           : 'Tested with $tested',
                     ),
                   );

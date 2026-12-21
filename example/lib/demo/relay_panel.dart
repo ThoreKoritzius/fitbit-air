@@ -408,10 +408,10 @@ class RelayPanel extends StatelessWidget {
       _Issue(
         key: const ValueKey('firmware-notice'),
         icon: Icons.system_update_outlined,
-        title: 'Your Air has new firmware',
+        title: 'Check compatibility',
         body:
-            'Air Relay hasn’t been tested with firmware ${state.firmware} yet. '
-            'It usually keeps working. If alerts stop arriving, check for an update.',
+            'Firmware ${state.firmware} hasn’t been verified yet. '
+            'Try a vibration on Device to check the connection.',
         action: Wrap(
           children: [
             TextButton(
@@ -607,12 +607,34 @@ class _BatteryTile extends StatelessWidget {
     final battery = state.battery;
     final low = battery != null && battery.percent <= 20;
     final accent = low ? colors.error : colors.primary;
+    if (state.batteryUnavailable) {
+      return _Tile(
+        key: const ValueKey('home-battery'),
+        onTap: () => AirStatusStrip.showDetails(context, state),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text('Air battery', style: theme.textTheme.labelLarge),
+            const SizedBox(height: 12),
+            Icon(Icons.battery_unknown_outlined, color: colors.primary),
+            const SizedBox(height: 8),
+            Text(
+              'Google Health',
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: colors.primary,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     final caption = state.batteryReading
         ? 'Checking…'
-        : battery?.onCharger == true
-        ? 'On charger'
         : state.batteryStale
         ? AirStatusStrip.readingAge(state.batteryReadAt)
+        : battery?.onCharger == true
+        ? 'On charger'
         : state.batteryError != null && battery == null
         ? 'Tap to retry'
         : null;

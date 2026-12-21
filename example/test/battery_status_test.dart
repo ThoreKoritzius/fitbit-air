@@ -70,6 +70,66 @@ void main() {
   });
 
   test(
+    'unknown firmware does not block a battery check or certify all devices',
+    () async {
+      controller.firmware = '67.20001.255.1';
+      controller.firmwareReadAt = DateTime.now();
+      expect(controller.showFirmwareNotice, isTrue);
+      await controller.refreshBattery();
+      expect(controller.battery?.percent, 55);
+      expect(controller.firmwareTested, isFalse);
+      expect(controller.firmwareWorks, isTrue);
+      expect(controller.showFirmwareNotice, isFalse);
+    },
+  );
+
+  testWidgets(
+    'firmware update clears cached percentage and offers Google Health without a denied read',
+    (tester) async {
+      controller.firmware = '67.20001.253.2';
+      controller.battery = const AirBattery(percent: 36);
+      controller.batteryReadAt = DateTime.now();
+      await controller.recordFirmware('67.20001.254.14');
+      expect(controller.battery, isNull);
+      expect(controller.batteryReadAt, isNull);
+      await controller.refreshBattery();
+      expect(reads, 0);
+      expect(controller.batteryUnavailable, isTrue);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: AirStatusStrip(controller: controller)),
+        ),
+      );
+      await tester.tap(find.byKey(const ValueKey('battery-status')));
+      await tester.pumpAndSettle();
+      expect(find.text('Open Google Health'), findsOneWidget);
+      expect(find.text('36%'), findsNothing);
+      expect(find.byKey(const ValueKey('refresh-battery')), findsNothing);
+      await controller.recordFirmware('67.20001.253.2');
+      await controller.refreshBattery();
+      expect(controller.battery?.percent, 55);
+    },
+  );
+
+  test(
+    'secure battery errors distinguish timeouts from firmware responses',
+    () {
+      expect(
+        DemoController.batteryFailureMessage('BATTERY_TIMEOUT'),
+        contains('syncing'),
+      );
+      expect(
+        DemoController.batteryFailureMessage('BATTERY_REJECTED'),
+        contains('declined'),
+      );
+      expect(
+        DemoController.batteryFailureMessage('BATTERY_FORMAT'),
+        contains('data'),
+      );
+    },
+  );
+
+  test(
     'signal reads share the active worker and reuse a recent reading',
     () async {
       controller.relayRunning = true;

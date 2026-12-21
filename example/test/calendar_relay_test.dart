@@ -920,6 +920,23 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  for (final preset in [VibrationPreset.triple, VibrationPreset.quadruple]) {
+    testWidgets('${preset.label} saves without stopping the running relay', (
+      tester,
+    ) async {
+      access = true;
+      running = true;
+      await mount(tester);
+      await tap(tester, 'nav-rules');
+      await tap(tester, 'default-vibration');
+      await tap(tester, 'preset-${preset.id}');
+      await tap(tester, 'save-rule');
+      expect(controller.settings.defaultPreset, preset);
+      expect(calls, isNot(contains('stop')));
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
   testWidgets('default preset can change while relay is running', (
     tester,
   ) async {

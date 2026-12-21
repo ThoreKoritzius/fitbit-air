@@ -514,6 +514,15 @@ notification and no identifiable tap payload. The requested physical sequence
 was not confirmed before cleanup, so this is not a completed negative tap
 trial. The monitor was explicitly stopped to release its Bluetooth client.
 
+## Battery access after the 67.20001.254.14 update
+
+On a Samsung Galaxy S24 Ultra, the same Air that previously returned 36% on
+67.20001.253.2 now returns CoAP 4.01 Unauthorized on two independent battery
+GETs after successful DTLS. Discovery found eight services with neither 180F
+nor 2A19. Google Health continued to show a battery level and sync. The same
+Air accepted one to four pulses. This confirms restricted access on this
+combination, without establishing a permanent change for other devices.
+
 ## Battery source lead
 
 The tested Air has no standard Battery Service. Decompiled Google Health

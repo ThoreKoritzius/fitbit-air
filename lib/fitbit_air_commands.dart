@@ -33,7 +33,15 @@ class AirHapticCommand {
     required this.expiresAt,
     this.kind = AirHapticKind.preview,
     this.intensity,
+    this.tapCount = 1,
   }) {
+    if (tapCount < 1 ||
+        tapCount > 4 ||
+        (tapCount != 1 && (kind != AirHapticKind.tap || intensity != null))) {
+      throw ArgumentError(
+        'Use 1–4 taps at the current strength for a pattern.',
+      );
+    }
     if (intensity != null && kind != AirHapticKind.tap) {
       throw ArgumentError('An explicit intensity requires AirHapticKind.tap.');
     }
@@ -54,6 +62,7 @@ class AirHapticCommand {
     required String eventKey,
     required DateTime expiresAt,
     AirHapticKind kind = AirHapticKind.preview,
+    int tapCount = 1,
     HapticIntensity? intensity,
   }) {
     if (source.trim().isEmpty) {
@@ -67,6 +76,7 @@ class AirHapticCommand {
       id: sha256.convert(encoded).toString(),
       expiresAt: expiresAt,
       kind: kind,
+      tapCount: tapCount,
       intensity: intensity,
     );
   }
@@ -75,6 +85,9 @@ class AirHapticCommand {
   final String id;
   final DateTime expiresAt;
   final AirHapticKind kind;
+
+  /// Number of verified taps in one session. Only applies to [AirHapticKind.tap].
+  final int tapCount;
 
   /// Optional persistent strength for a single tap; null keeps current strength.
   final HapticIntensity? intensity;
@@ -254,6 +267,7 @@ class AirHapticDispatcher {
       if (command.kind == AirHapticKind.tap) {
         final tap = await FitbitAir.tap(
           intensity: command.intensity,
+          pulses: command.tapCount,
           expiresAt: command.expiresAt,
         );
         if (!tap.verified) {
