@@ -703,7 +703,8 @@ class CalendarRelayService : Service() {
         }
         channel?.invokeMethod("dispatch", mapOf(
             "id" to id, "expiresAt" to expiresAt,
-            "kind" to if (preset == RelayPreset.DOUBLE) "preview" else "tap", "intensity" to preset.intensity
+            "kind" to if (preset == RelayPreset.DOUBLE) "preview" else "tap",
+            "intensity" to preset.intensity, "pulses" to preset.pulses
         ), object : MethodChannel.Result {
             override fun success(result: Any?) { finished(RelayWorkerResult.decode(result)) }
             override fun error(code: String, message: String?, details: Any?) { finished(RelayWorkerResult("failed", "WORKER_ERROR")) }

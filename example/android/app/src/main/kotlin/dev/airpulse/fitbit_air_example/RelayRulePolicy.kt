@@ -3,8 +3,9 @@ package dev.airpulse.fitbit_air_example
 import java.util.Calendar
 import java.util.TimeZone
 
-internal enum class RelayPreset(val id: String, val intensity: Int? = null) {
-    CURRENT("single"), LOW("low", 2), HIGH("high", 3), DOUBLE("double"), MUTE("mute");
+internal enum class RelayPreset(val id: String, val intensity: Int? = null, val pulses: Int = 1) {
+    CURRENT("single"), LOW("low", 2), HIGH("high", 3), DOUBLE("double", pulses = 2),
+    TRIPLE("triple", pulses = 3), QUADRUPLE("quadruple", pulses = 4), MUTE("mute", pulses = 0);
     companion object {
         fun parse(id: String): RelayPreset = entries.firstOrNull { it.id == id }
             ?: throw IllegalArgumentException("Unknown vibration preset")

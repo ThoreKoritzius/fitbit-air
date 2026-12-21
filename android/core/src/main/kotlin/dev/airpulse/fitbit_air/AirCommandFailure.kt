@@ -25,7 +25,7 @@ internal object AirCommandFailure {
      * the Air proves the link works, so it is not in this set.
      */
     private val unresponsiveLink = setOf(
-        NO_REPLY, UNCONFIRMED, "HANDSHAKE_TIMEOUT", "DTLS", "TIMEOUT", "GOLDENGATE_TX", "TX", "RX",
+        NO_REPLY, UNCONFIRMED, "BATTERY_TIMEOUT", "HANDSHAKE_TIMEOUT", "DTLS", "TIMEOUT", "GOLDENGATE_TX", "TX", "RX",
     )
 
     fun answered(error: Throwable): Boolean =

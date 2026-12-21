@@ -5,6 +5,17 @@ import org.junit.Test
 import org.json.JSONObject
 
 class RelayRuleStoreTest {
+    @Test fun pulsePatternsRoundTripThroughModesAppsAndCalls() {
+        for ((id, count) in mapOf("double" to 2, "triple" to 3, "quadruple" to 4)) {
+            val preset = RelayPreset.parse(id)
+            val config = RelayRuleConfig(defaultPreset = preset, apps = mapOf("chat" to RelayAppRule(true, preset)),
+                calls = RelayCallRule(true, preset, ring = false))
+            assertEquals(config, RelayRuleStore.decode(JSONObject(RelayRuleStore.encode(config).toString())))
+            assertEquals(count, preset.pulses)
+            assertNull(preset.intensity)
+        }
+    }
+
     @Test fun perAppReminderIntervalRoundTripsAndOlderRulesDefaultOff() {
         val config = RelayRuleConfig(apps = mapOf("app" to RelayAppRule(true, repeatSeconds = 60)))
         val json = RelayRuleStore.encode(config)

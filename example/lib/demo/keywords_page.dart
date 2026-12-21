@@ -15,8 +15,10 @@ String keywordsSummary(RelaySettings settings) =>
 
 /// Short vibration names for keyword rules.
 String _presetName(VibrationPreset preset) => switch (preset) {
-  VibrationPreset.single => 'One pulse',
-  VibrationPreset.doublePulse => 'Two pulses',
+  VibrationPreset.single ||
+  VibrationPreset.doublePulse ||
+  VibrationPreset.triple ||
+  VibrationPreset.quadruple => preset.label,
   VibrationPreset.low => 'Low pulse',
   VibrationPreset.high => 'High pulse',
   VibrationPreset.mute => 'Silent',

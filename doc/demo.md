@@ -175,8 +175,15 @@ record the following on a paired phone:
 - Trigger a Calendar reminder and two separate WhatsApp messages in the same
   chat with the phone locked. Compare detection/queue/result history and actual
   sensation. Check an unselected app does not buzz.
-- Use Test vibration with the relay both on and off. Confirm the two-pulse
-  behavior/restoration and mark physical sensation separately.
+- Use Test vibration with the relay both on and off. Check two pulses
+  restore the original strength. Count three and four pulses at the current
+  strength and verify the same pattern on a locked-screen notification.
+  Record physical sensation separately from device acknowledgments.
+- For unverified firmware, sync in Google Health, then refresh Battery on
+  Device. Android can measure signal without a successful secure battery read.
+  Record app version, firmware, phone model, Android version, sync result and
+  any code in Battery details. A timeout retries the read once. Rejection
+  and unreadable data stop immediately. Never include identifiers or raw logs.
 - Start a Lab operation while relaying, decline once, then accept. Ensure an
   in-flight haptic finishes before the Lab operation starts; resume explicitly.
 - Complete and cancel a bounded secure-event trial. Confirm saved duration,

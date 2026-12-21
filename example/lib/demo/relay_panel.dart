@@ -408,10 +408,10 @@ class RelayPanel extends StatelessWidget {
       _Issue(
         key: const ValueKey('firmware-notice'),
         icon: Icons.system_update_outlined,
-        title: 'Your Air has new firmware',
+        title: 'Check compatibility',
         body:
-            'Air Relay hasn’t been tested with firmware ${state.firmware} yet. '
-            'It usually keeps working. If alerts stop arriving, check for an update.',
+            'Firmware ${state.firmware} hasn’t been verified yet. '
+            'Try a battery check on Device. If it fails, open the battery details for the error code.',
         action: Wrap(
           children: [
             TextButton(

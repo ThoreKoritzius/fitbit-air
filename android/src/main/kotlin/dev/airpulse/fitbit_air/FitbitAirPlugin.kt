@@ -100,8 +100,10 @@ class FitbitAirPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHa
             }
             "tap" -> {
                 val intensity = call.boundedIntArgument("intensity", 2..3)
-                if (intensity != null && intensity !in setOf(2, 3)) client.tap(intensity, reply, expiry())
-                else withPermission(reply) { client.tap(intensity, reply, expiry()) }
+                val pulses = call.boundedIntArgument("pulses", 1..4) ?: 1
+                if (pulses !in 1..4 || (intensity != null && (intensity !in 2..3 || pulses != 1))) {
+                    client.tap(intensity, reply, expiry(), pulses)
+                } else withPermission(reply) { client.tap(intensity, reply, expiry(), pulses) }
             }
             "ring" -> {
                 val intensity = call.boundedIntArgument("intensity", 2..3)

@@ -262,16 +262,33 @@ class FitbitAir {
   ///
   /// With [expiresAt], Android rejects an expired command before the first
   /// write with `COMMAND_EXPIRED`. Verification and restoration still finish.
+  ///
+  /// With [pulses] from 2 to 4, each tap uses the current strength, shares
+  /// one secure session and must be verified before sending the next.
   static Future<TapResult> tap({
     HapticIntensity? intensity,
     DateTime? expiresAt,
-  }) async => TapResult.fromMap(
-    await _invokeMap('tap', {
+    int pulses = 1,
+  }) async {
+    if (pulses < 1 || pulses > 4 || (pulses != 1 && intensity != null)) {
+      throw ArgumentError(
+        'Use 1–4 taps at the current strength for a pattern.',
+      );
+    }
+    final result = await _invokeMap('tap', {
       if (expiresAt != null)
         'expiresAtMillis': expiresAt.millisecondsSinceEpoch,
       if (intensity != null) 'intensity': intensity.wireValue,
-    }),
-  );
+      if (pulses != 1) 'pulses': pulses,
+    });
+    if (pulses != 1 && result['pulses'] != pulses) {
+      throw const FitbitAirException(
+        'UNVERIFIED',
+        'Incomplete vibration pattern.',
+      );
+    }
+    return TapResult.fromMap(result);
+  }
 
   /// Pulses repeatedly at one strength until [stopRing], [maximum], or a lost
   /// link ends it, then restores the wearer's own strength.
@@ -720,6 +737,7 @@ enum AirFailureKind {
     'HEART_RATE_TIMEOUT' ||
     'SCAN_FAILED' ||
     'RSSI' ||
+    'BATTERY_TIMEOUT' ||
     'LINK_RESET' => temporary,
     'AIR_NOT_FOUND' ||
     'BLUETOOTH_OFF' ||
@@ -738,6 +756,8 @@ enum AirFailureKind {
     'RING_FAILED' ||
     'HAPTIC_PULSE_FAILED' ||
     'HAPTIC_FAILED' ||
+    'BATTERY_REJECTED' ||
+    'BATTERY_FORMAT' ||
     'BATTERY_READ_FAILED' ||
     'HEART_RATE_FORMAT' => compatibility,
     _ => unknown,

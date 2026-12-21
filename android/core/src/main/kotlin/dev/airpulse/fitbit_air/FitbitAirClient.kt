@@ -272,10 +272,16 @@ internal class FitbitAirClient(
     fun pulse(reply: AirReply, expiresAt: Long? = null) = withBluetoothPermission(reply) { startOperation(reply, Operation.SinglePulse, expiresAt = expiresAt) }
 
     /** One tap at [intensity] (2 or 3), or at the wearer's own strength when null. */
-    fun tap(intensity: Int?, reply: AirReply, expiresAt: Long? = null) {
-        if (intensity != null && intensity !in INTENSITIES) {
+    fun tap(intensity: Int?, reply: AirReply, expiresAt: Long? = null) =
+        tap(intensity, reply, expiresAt, 1)
+
+    /** A pattern runs in one session and stops on the first unverified write. */
+    fun tap(intensity: Int?, reply: AirReply, expiresAt: Long?, pulses: Int) {
+        if (pulses !in 1..4 || (pulses != 1 && intensity != null)) {
+            reply.error("INVALID_PULSES", "Patterns require 1–4 taps at the current strength.")
+        } else if (intensity != null && intensity !in INTENSITIES) {
             reply.error("INVALID_INTENSITY", "Haptic intensity must be 2 (low) or 3 (high).")
-        } else withBluetoothPermission(reply) { startOperation(reply, Operation.Tap(intensity), expiresAt = expiresAt) }
+        } else withBluetoothPermission(reply) { startOperation(reply, Operation.Tap(intensity, pulses), expiresAt = expiresAt) }
     }
 
     /**
@@ -1675,7 +1681,7 @@ internal class FitbitAirClient(
             }
             is Operation.SetHapticIntensity -> runSetHapticIntensity(coap, operation.intensity)
             Operation.SinglePulse -> runSinglePulse(coap)
-            is Operation.Tap -> runTap(coap, operation.intensity)
+            is Operation.Tap -> runTap(coap, operation.intensity, operation.pulses)
             is Operation.Ring -> runRing(coap, operation)
             null -> finishSessionError(coap, "INTERNAL", "No Fitbit Air operation was selected.")
         }
@@ -1686,22 +1692,18 @@ internal class FitbitAirClient(
      * Google Health's displayed percentage; voltage is in millivolts.
      */
     private fun runReadBattery(coap: CoapEndpoint) {
-        val request = OutgoingRequestBuilder("/md/606", Method.GET)
-            .expectSuccess(false).forceNonBlockwise(true).maxResendCount(0).build()
-        disposables.add(coap.responseFor(request).timeout(5, TimeUnit.SECONDS)
-            .flatMap { response -> response.body.asData().map { bytes ->
-                if (response.responseCode.responseClass.toInt() != 2) throw IllegalStateException("Air rejected the battery read.")
-                val fields = AirBatteryDecoder.decode(bytes)
-                val level = fields["rawBatteryLevel"]
-                require(level != null && level in 0..100) { "Air returned no valid battery level." }
-                buildMap<String, Any> {
-                    put("percent", level)
-                    fields["rawOnCharger"]?.let { put("onCharger", it != 0) }
-                    fields["rawVoltage"]?.let { put("voltageMillivolts", it) }
-                }
-            } }.subscribe({ finishSessionSuccess(coap, it) }, { error ->
-                finishSessionError(coap, "BATTERY_READ_FAILED", error.message ?: "Could not read the battery level.")
-            }))
+        val read = AirBatteryRead.request {
+            val request = OutgoingRequestBuilder("/md/606", Method.GET)
+                .expectSuccess(false).forceNonBlockwise(true).maxResendCount(0).build()
+            coap.responseFor(request).flatMap { response ->
+                if (response.responseCode.responseClass.toInt() != 2) {
+                    Single.error(AirBatteryRead.Rejected())
+                } else response.body.asData().map { bytes -> AirBatteryRead.parse(bytes) }
+            }
+        }
+        disposables.add(read.subscribe({ finishSessionSuccess(coap, it) }, { error ->
+            finishSessionError(coap, AirBatteryRead.code(error), "Could not read the battery level.")
+        }))
     }
 
     /** Read-only research probe. Never exposes device identifiers or raw body. */
@@ -1819,54 +1821,62 @@ internal class FitbitAirClient(
      * superseded and the original is retained. A different requested strength
      * is a single change: the Air cannot pulse at one strength and keep another.
      */
-    private fun runTap(coap: CoapEndpoint, requested: Int?) {
+    private fun runTap(coap: CoapEndpoint, requested: Int?, pulses: Int) {
         val sent = AtomicBoolean(false)
         disposables.add(readBeforeHaptic(coap).flatMap { original ->
             val target = requested ?: original
             val body = if (target == original) AirHapticSettings.tap(original) else AirHapticSettings.write(target)
-            val writeError = AtomicReference<Throwable?>(null)
-            val readError = AtomicReference<Throwable?>(null)
-            Single.defer { sent.set(true); postSettings(coap, body) }
-                .map { AirTapCheck.Write.ACCEPTED }
-                .onErrorReturn { error ->
-                    writeError.set(error)
-                    if (AirCommandFailure.answered(error)) AirTapCheck.Write.REJECTED else AirTapCheck.Write.NO_REPLY
-                }
-                .flatMap { write ->
-                    // Read once more if the first read goes unanswered; -1: the strength stays unknown.
-                    readIntensity(coap).onErrorResumeNext { readIntensity(coap) }
-                        .onErrorReturn { error -> readError.set(error); -1 }
-                        .map { write to it.takeIf { value -> value >= 0 } }
-                }
-                .flatMap { (write, readBack) ->
-                    when (val outcome = AirTapCheck.after(original, target, write, readBack)) {
-                        AirTapCheck.Verified -> Single.just(original to target)
-                        is AirTapCheck.Failed -> {
-                            val failure: Throwable = when (outcome.reason) {
-                                AirTapCheck.Reason.REJECTED -> AirCommandFailure.Answered("Air rejected the tap.")
-                                AirTapCheck.Reason.NOT_VERIFIED -> AirCommandFailure.Answered("Tap was not verified.")
-                                // Not an answer from the Air: reported as HAPTIC_UNCONFIRMED, never resent.
-                                AirTapCheck.Reason.UNCONFIRMED -> writeError.get() ?: readError.get()
-                                    ?: IllegalStateException("Tap was not confirmed.")
-                            }
-                            val restore: Single<Boolean> = if (outcome.restore) writeIntensity(coap, original).retry(2)
-                                else Single.just(true)
-                            restore.flatMap { Single.error<Pair<Int, Int>>(failure) }
-                        }
-                    }
-                }
+            AirTapPattern.run(pulses) {
+                verifiedTap(coap, original, target, body, sent)
+            }
         }.subscribe({ (original, target) ->
             finishSessionSuccess(coap, mapOf(
                 "intensity" to target,
                 "previousIntensity" to original,
                 "changed" to (target != original),
                 "verified" to true,
+                "pulses" to pulses,
             ))
         }, { error ->
-            // Only an unexpected answer from the Air is HAPTIC_TAP_FAILED; silence is temporary.
             finishSessionError(coap, AirCommandFailure.code(error, sent.get(), answeredCode = "HAPTIC_TAP_FAILED"),
                 error.message ?: "Could not send a haptic tap; check vibration strength in Google Health.")
         }))
+    }
+
+    private fun verifiedTap(
+        coap: CoapEndpoint, original: Int, target: Int, body: ByteArray, sent: AtomicBoolean,
+    ): Single<Pair<Int, Int>> {
+        val writeError = AtomicReference<Throwable?>(null)
+        val readError = AtomicReference<Throwable?>(null)
+        return Single.defer { sent.set(true); postSettings(coap, body) }
+            .map { AirTapCheck.Write.ACCEPTED }
+            .onErrorReturn { error ->
+                writeError.set(error)
+                if (AirCommandFailure.answered(error)) AirTapCheck.Write.REJECTED else AirTapCheck.Write.NO_REPLY
+            }
+            .flatMap { write ->
+                // Read once more if the first read goes unanswered; -1: the strength stays unknown.
+                readIntensity(coap).onErrorResumeNext { readIntensity(coap) }
+                    .onErrorReturn { error -> readError.set(error); -1 }
+                    .map { write to it.takeIf { value -> value >= 0 } }
+            }
+            .flatMap { (write, readBack) ->
+                when (val outcome = AirTapCheck.after(original, target, write, readBack)) {
+                    AirTapCheck.Verified -> Single.just(original to target)
+                    is AirTapCheck.Failed -> {
+                        val failure: Throwable = when (outcome.reason) {
+                            AirTapCheck.Reason.REJECTED -> AirCommandFailure.Answered("Air rejected the tap.")
+                            AirTapCheck.Reason.NOT_VERIFIED -> AirCommandFailure.Answered("Tap was not verified.")
+                            // Not an answer from the Air: reported as HAPTIC_UNCONFIRMED, never resent.
+                            AirTapCheck.Reason.UNCONFIRMED -> writeError.get() ?: readError.get()
+                                ?: IllegalStateException("Tap was not confirmed.")
+                        }
+                        val restore: Single<Boolean> = if (outcome.restore) writeIntensity(coap, original).retry(2)
+                            else Single.just(true)
+                        restore.flatMap { Single.error<Pair<Int, Int>>(failure) }
+                    }
+                }
+            }
     }
 
     /**
@@ -2542,7 +2552,7 @@ internal class FitbitAirClient(
         data object CaptureSecureEvents : Operation
         data class SetHapticIntensity(val intensity: Int) : Operation
         data object SinglePulse : Operation
-        data class Tap(val intensity: Int?) : Operation
+        data class Tap(val intensity: Int?, val pulses: Int = 1) : Operation
         /** Repeated pulses inside one secure session; see [runRing]. */
         data class Ring(
             val intensity: Int?,

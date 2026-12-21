@@ -70,6 +70,38 @@ void main() {
   });
 
   test(
+    'unknown firmware does not block a battery check or certify all devices',
+    () async {
+      controller.firmware = '67.20001.254.14';
+      controller.firmwareReadAt = DateTime.now();
+      expect(controller.showFirmwareNotice, isTrue);
+      await controller.refreshBattery();
+      expect(controller.battery?.percent, 55);
+      expect(controller.firmwareTested, isFalse);
+      expect(controller.firmwareWorks, isTrue);
+      expect(controller.showFirmwareNotice, isFalse);
+    },
+  );
+
+  test(
+    'secure battery errors distinguish timeouts from firmware responses',
+    () {
+      expect(
+        DemoController.batteryFailureMessage('BATTERY_TIMEOUT'),
+        contains('syncing'),
+      );
+      expect(
+        DemoController.batteryFailureMessage('BATTERY_REJECTED'),
+        contains('declined'),
+      );
+      expect(
+        DemoController.batteryFailureMessage('BATTERY_FORMAT'),
+        contains('data'),
+      );
+    },
+  );
+
+  test(
     'signal reads share the active worker and reuse a recent reading',
     () async {
       controller.relayRunning = true;

@@ -341,6 +341,27 @@ class DemoController extends ChangeNotifier {
   Future<void> openPrivacyPolicy() =>
       channel.invokeMethod<void>('openRepository', {'page': 'privacy'});
 
+  static String batteryFailureMessage(String code) => switch (code) {
+    'BATTERY_REJECTED' =>
+      'Your Air declined the battery request. Check for an Air Relay update.',
+    'BATTERY_FORMAT' =>
+      'Air Relay couldn’t read the battery data your Air returned. Check for an Air Relay update.',
+    'HANDSHAKE_TIMEOUT' ||
+    'DTLS' ||
+    'AIR_NO_REPLY' ||
+    'BATTERY_TIMEOUT' ||
+    'TIMEOUT' =>
+      'The secure battery check didn’t finish. Let Google Health finish syncing, then try again.',
+    'BLUETOOTH_PERMISSION' =>
+      'Allow Nearby devices access to check the battery.',
+    'GATT_CONNECT' ||
+    'GATT_DISCONNECTED' ||
+    'AIR_NOT_FOUND' ||
+    'BLUETOOTH_OFF' =>
+      'Check that your Air is connected in Google Health, then try again.',
+    _ => 'Could not update. Tap to try again.',
+  };
+
   Future<void> _readBattery() async {
     _lastBatteryAttempt = DateTime.now();
     batteryReading = true;
@@ -385,11 +406,11 @@ class DemoController extends ChangeNotifier {
         batteryError =
             'Waiting for notification delivery. Will try again shortly.';
       } else {
-        batteryError = 'Could not update. Tap to try again.';
+        batteryError = batteryFailureMessage(error.code);
       }
     } on FitbitAirException catch (error) {
       batteryErrorCode = error.code;
-      batteryError = 'Could not update. Tap to try again.';
+      batteryError = batteryFailureMessage(error.code);
     } catch (_) {
       batteryErrorCode = 'READ_FAILED';
       batteryError = 'Could not update. Tap to try again.';
@@ -1038,7 +1059,10 @@ class DemoController extends ChangeNotifier {
             );
           }
         } else {
-          final result = await FitbitAir.tap(intensity: preset.intensity);
+          final result = await FitbitAir.tap(
+            intensity: preset.intensity,
+            pulses: preset.pulses,
+          );
           if (!result.verified) {
             throw const FitbitAirException(
               'UNVERIFIED',

@@ -184,6 +184,18 @@ class AirStatusStrip extends StatelessWidget {
               if (state.batteryError != null) ...[
                 const SizedBox(height: 8),
                 Text(state.batteryError!),
+                if (state.batteryErrorCode case final code?
+                    when code != 'BUSY') ...[
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Signal strength uses Bluetooth directly. Battery readings also need a secure connection to your Air.',
+                  ),
+                  const SizedBox(height: 8),
+                  SelectableText(
+                    'Battery check · $code',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
               ],
               const SizedBox(height: 20),
               SizedBox(

@@ -150,6 +150,7 @@ Future<void> airCalendarRelay() async {
           expiresAt: DateTime.fromMillisecondsSinceEpoch(
             args['expiresAt']! as int,
           ),
+          tapCount: args['kind'] == 'tap' ? (args['pulses'] as int? ?? 1) : 1,
           kind: args['kind'] == 'tap'
               ? AirHapticKind.tap
               : AirHapticKind.preview,
