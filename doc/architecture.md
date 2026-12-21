@@ -43,11 +43,18 @@ small typed Dart methods and implemented behind this boundary.
 
 ### Channel handoff
 
-The Air's tracker channel is single-tenant. After every DTLS operation the
-plugin runs a short session whose key resolver refuses every identity. The Air
-answers the failed handshake by resetting the link for all clients; the plugin
-stops sending at that reset and closes, leaving Google Health to handshake
-alone. The method-channel result is returned after the handoff (10 s maximum).
+The Air has one tracker channel shared with Google Health. New sessions and
+handshake retries wait for queued native teardown, then check for sync traffic
+again. A warm GATT connection may serve several commands. Each command owns
+its callbacks so a late start cannot replace the next command's session.
+
+After a DTLS operation on a responsive link, the plugin closes the old stack
+on a serialized worker before starting a short session that refuses every
+identity. When the Air resets the link, the plugin stops sending immediately
+so Google Health can handshake alone. Closing the client or disabling the warm
+link lets an active handoff finish. Link loss, teardown failure or a 10-second
+deadline ends the attempt. The caller gets the original operation result once.
+A successful command alone cannot confirm a successful Google Health sync.
 
 An operation error after the read triggers another best-effort restore. The API
 returns success only after a follow-up read matches the original value.

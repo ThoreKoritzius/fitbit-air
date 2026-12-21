@@ -69,4 +69,38 @@ class BundledNativeLoaderTest {
         BundledNativeLoader.closeAsync(null, null, executor = Executor { ran = true })
         assertFalse(ran)
     }
+
+    @Test fun `closeAsync runs onClosed only after every resource has closed`() {
+        val queued = mutableListOf<Runnable>()
+        val executor = Executor { queued += it }
+        val events = mutableListOf<String>()
+
+        BundledNativeLoader.closeAsync(
+            Closeable { events += "close:endpoint" },
+            Closeable { events += "close:stack" },
+            executor = executor,
+            onClosed = { events += "handoff:start" },
+        )
+
+        assertTrue(events.isEmpty())
+        queued.single().run()
+        assertEquals(listOf("close:endpoint", "close:stack", "handoff:start"), events)
+    }
+
+    @Test fun `initializeAsync runs after previously queued closeAsync finishes`() {
+        val queued = mutableListOf<Runnable>()
+        val executor = Executor { queued += it }
+        val events = mutableListOf<String>()
+
+        BundledNativeLoader.closeAsync(
+            Closeable { events += "close:oldStack" },
+            executor = executor,
+        )
+        BundledNativeLoader.initializeAsync(executor, loader = {},
+            onReady = { events += "create:newStack" }, onError = { throw it })
+
+        assertEquals(2, queued.size)
+        queued.forEach(Runnable::run)
+        assertEquals(listOf("close:oldStack", "create:newStack"), events)
+    }
 }

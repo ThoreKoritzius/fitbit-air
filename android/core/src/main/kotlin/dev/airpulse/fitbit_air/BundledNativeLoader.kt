@@ -18,8 +18,6 @@ internal object BundledNativeLoader {
     @Volatile
     private var initialized = false
 
-    val isInitialized: Boolean get() = initialized
-
     private val worker: Executor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "fitbit-air-native").apply { isDaemon = true }
     }
@@ -40,10 +38,7 @@ internal object BundledNativeLoader {
         onReady: () -> Unit,
         onError: (Throwable) -> Unit,
     ) {
-        if (initialized && loader === ::initialize) {
-            onReady()
-            return
-        }
+        // Even a warm start must queue behind close() from the previous session.
         executor.execute {
             try {
                 loader()
@@ -54,13 +49,23 @@ internal object BundledNativeLoader {
         }
     }
 
-    /** Closes native resources in order on the serialized native worker thread. */
-    fun closeAsync(vararg resources: Closeable?, executor: Executor = worker) {
-        if (resources.all { it == null }) return
+    /**
+     * Closes native resources in order on the serialized native worker thread,
+     * then optionally runs [onClosed] on that same thread once teardown is done.
+     */
+    fun closeAsync(
+        vararg resources: Closeable?,
+        executor: Executor = worker,
+        onClosed: ((Boolean) -> Unit)? = null,
+    ) {
+        val hasResources = resources.any { it != null }
+        if (!hasResources && onClosed == null) return
         executor.execute {
+            var clean = true
             for (resource in resources) {
-                if (resource != null) runCatching { resource.close() }
+                if (resource != null) runCatching { resource.close() }.onFailure { clean = false }
             }
+            onClosed?.invoke(clean)
         }
     }
 }

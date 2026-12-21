@@ -41,7 +41,9 @@ internal class AirChannelMonitor(
     }
 
     private var watched: String? = null
-    private var delayedStart: Runnable? = null
+    private val releaseWait = AirMonitorWait(
+        SystemClock::elapsedRealtime, handler::postDelayed, handler::removeCallbacks, handler::post,
+    )
     private val releaseListener = AirLinkRelease.Listener { address, _ ->
         post {
             if (address == watched) {
@@ -54,15 +56,7 @@ internal class AirChannelMonitor(
         watched = device.address
         AirLinkRelease.addListener(releaseListener)
         // A connection opened mid-release would hold the stale link ([AirLinkRelease]).
-        val wait = AirLinkRelease.remaining(device.address, SystemClock.elapsedRealtime())
-        if (wait > 0) {
-            delayedStart = Runnable {
-                delayedStart = null
-                if (!closed) connect(device)
-            }.also { handler.postDelayed(it, wait) }
-        } else {
-            connect(device)
-        }
+        releaseWait.start(device.address) { if (!closed) connect(device) }
     }
 
     private fun connect(device: BluetoothDevice) {
@@ -165,8 +159,7 @@ internal class AirChannelMonitor(
     fun close() {
         if (closed) return
         closed = true
-        delayedStart?.let(handler::removeCallbacks)
-        delayedStart = null
+        releaseWait.stop()
         AirLinkRelease.removeListener(releaseListener)
         handler.removeCallbacks(deadline)
         handler.removeCallbacks(tick)

@@ -69,6 +69,7 @@ class FitbitAirPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHa
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         val reply = result.asReply()
+        fun expiry() = call.argument<Number>("expiresAtMillis")?.toLong()
         when (call.method) {
             "transportDiagnostics" -> result.success(client.transportDiagnostics())
             "setTargetDevice" -> client.setTargetDevice(call.argument<String>("deviceId"), reply)
@@ -84,13 +85,13 @@ class FitbitAirPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHa
             "readDeviceInfo" -> withPermission(reply) { client.readDeviceInfo(reply) }
             "isAirPaired" -> withPermission(reply) { client.isAirPaired(reply) }
             "isAirConnected" -> withPermission(reply) { client.isAirConnected(reply) }
-            "vibrate" -> withPermission(reply) { client.vibrate(reply) }
+            "vibrate" -> withPermission(reply) { client.vibrate(reply, expiry()) }
             "getHapticIntensity" -> withPermission(reply) { client.getHapticIntensity(reply) }
             "readBattery" -> withPermission(reply) { client.readBattery(reply) }
             "readSignalStrength" -> withPermission(reply) { client.readSignalStrength(reply) }
             "probeBatteryAccess" -> withPermission(reply) { client.probeBatteryAccess(reply) }
             "probeReadOnlyResources" -> withPermission(reply) { client.probeReadOnlyResources(reply) }
-            "pulse" -> withPermission(reply) { client.pulse(reply) }
+            "pulse" -> withPermission(reply) { client.pulse(reply, expiry()) }
             // Invalid arguments are reported before any permission request.
             "setHapticIntensity" -> {
                 val intensity = call.boundedIntArgument("intensity", 2..3)
@@ -99,8 +100,8 @@ class FitbitAirPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHa
             }
             "tap" -> {
                 val intensity = call.boundedIntArgument("intensity", 2..3)
-                if (intensity != null && intensity !in setOf(2, 3)) client.tap(intensity, reply)
-                else withPermission(reply) { client.tap(intensity, reply) }
+                if (intensity != null && intensity !in setOf(2, 3)) client.tap(intensity, reply, expiry())
+                else withPermission(reply) { client.tap(intensity, reply, expiry()) }
             }
             "ring" -> {
                 val intensity = call.boundedIntArgument("intensity", 2..3)

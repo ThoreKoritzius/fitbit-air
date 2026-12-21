@@ -14,8 +14,31 @@ internal object AirLinkRelease {
         fun onRelease(address: String, untilMillis: Long)
     }
 
-    private val until = mutableMapOf<String, Long>()
+    /** Told when an active release of [address] shortens after the ACL actually drops. */
+    fun interface ShortenListener {
+        fun onReleaseShortened(address: String, untilMillis: Long)
+    }
+
+    private data class Release(val startedAt: Long, var deadline: Long)
+
+    private val active = mutableMapOf<String, Release>()
+    private val idleJoins = mutableMapOf<String, Long>()
+
+    /** A fresh command can itself cause ACL_CONNECTED. Give its link time to
+     * disappear before treating it as a persistent connection owned elsewhere.
+     * This only delays idle joins, never the next command. */
+    @Synchronized
+    fun freshClosed(address: String, nowMillis: Long) {
+        idleJoins.entries.removeAll { it.value <= nowMillis }
+        idleJoins[address] = nowMillis + AirLinkReset.RELEASE_MS
+    }
+
+    @Synchronized
+    fun idleWait(address: String, nowMillis: Long): Long =
+        maxOf(0L, (idleJoins[address] ?: 0L) - nowMillis)
+
     private val listeners = LinkedHashSet<Listener>()
+    private val shortenListeners = LinkedHashSet<ShortenListener>()
 
     /**
      * Starts (or extends) a release of [address] until [nowMillis] plus
@@ -24,24 +47,46 @@ internal object AirLinkRelease {
      */
     fun begin(address: String, nowMillis: Long, lengthMillis: Long = AirLinkReset.RELEASE_MS): Long {
         val (deadline, notify) = synchronized(this) {
-            val deadline = maxOf(until[address] ?: 0L, nowMillis + lengthMillis)
-            until[address] = deadline
+            val existing = active[address]
+            val deadline = maxOf(existing?.deadline ?: 0L, nowMillis + lengthMillis)
+            active[address] = Release(startedAt = nowMillis, deadline = deadline)
             deadline to listeners.toList()
         }
         notify.forEach { it.onRelease(address, deadline) }
         return deadline
     }
 
+    /**
+     * Records that the OS dropped [address]'s ACL at [nowMillis], shortening an
+     * active release to [AirLinkReset.shortenedDeadline] and waking waiters.
+     * Returns the new deadline if shortened, or null if no change was made.
+     */
+    fun aclDisconnected(address: String, nowMillis: Long): Long? {
+        val (shortened, notify) = synchronized(this) {
+            val entry = active[address] ?: return null
+            if (entry.deadline <= nowMillis) {
+                active.remove(address)
+                return null
+            }
+            val next = AirLinkReset.shortenedDeadline(entry.startedAt, nowMillis, entry.deadline)
+            if (next >= entry.deadline) return null
+            entry.deadline = next
+            next to shortenListeners.toList()
+        }
+        notify.forEach { it.onReleaseShortened(address, shortened) }
+        return shortened
+    }
+
     /** How long [address] is still being released; 0 when connecting is fine. */
     @Synchronized
     fun remaining(address: String?, nowMillis: Long): Long {
         if (address == null) return 0
-        val deadline = until[address] ?: return 0
-        if (deadline <= nowMillis) {
-            until.remove(address)
+        val entry = active[address] ?: return 0
+        if (entry.deadline <= nowMillis) {
+            active.remove(address)
             return 0
         }
-        return (deadline - nowMillis).coerceAtMost(AirLinkReset.RELEASE_MS)
+        return (entry.deadline - nowMillis).coerceAtMost(AirLinkReset.RELEASE_MS)
     }
 
     @Synchronized
@@ -54,11 +99,23 @@ internal object AirLinkRelease {
         listeners -= listener
     }
 
+    @Synchronized
+    fun addShortenListener(listener: ShortenListener) {
+        shortenListeners += listener
+    }
+
+    @Synchronized
+    fun removeShortenListener(listener: ShortenListener) {
+        shortenListeners -= listener
+    }
+
     /** Tests only: forget every release and listener. */
     @Synchronized
     internal fun reset() {
-        until.clear()
+        active.clear()
+        idleJoins.clear()
         listeners.clear()
+        shortenListeners.clear()
     }
 }
 
@@ -104,11 +161,58 @@ internal class AirDeferredStart<T : Any>(
     fun complete(value: Any?, matches: (T) -> Boolean): Boolean =
         end(matches)?.reply?.success(value) != null
 
+    /** Reschedules the waiting operation to run after [delayMillis], when it [matches]. */
+    fun reschedule(delayMillis: Long, matches: (T) -> Boolean = { true }): Boolean {
+        val current = waiting?.takeIf { matches(it.tag) } ?: return false
+        unschedule(current.runnable)
+        schedule(delayMillis, current.runnable)
+        return true
+    }
+
     private fun end(matches: (T) -> Boolean): Pending<T>? {
         val pending = waiting?.takeIf { matches(it.tag) } ?: return null
         waiting = null
         unschedule(pending.runnable)
         return pending
+    }
+}
+
+/** A monitor waiting to connect. Recheck the live deadline on every wakeup. */
+internal class AirMonitorWait(
+    private val now: () -> Long,
+    private val schedule: (Runnable, Long) -> Unit,
+    private val cancel: (Runnable) -> Unit,
+    private val post: (Runnable) -> Unit,
+) {
+    private var pending: Runnable? = null
+    private var listener: AirLinkRelease.ShortenListener? = null
+
+    fun start(address: String, connect: () -> Unit) {
+        stop()
+        val check = object : Runnable {
+            override fun run() {
+                if (pending !== this) return
+                cancel(this)
+                val wait = AirLinkRelease.remaining(address, now())
+                if (wait > 0) schedule(this, wait)
+                else {
+                    stop()
+                    connect()
+                }
+            }
+        }
+        pending = check
+        listener = AirLinkRelease.ShortenListener { changed, _ ->
+            if (changed == address) post(check)
+        }.also(AirLinkRelease::addShortenListener)
+        check.run()
+    }
+
+    fun stop() {
+        listener?.let(AirLinkRelease::removeShortenListener)
+        listener = null
+        pending?.let(cancel)
+        pending = null
     }
 }
 
@@ -151,12 +255,15 @@ internal object AirBluetoothService {
             generateSequence<Class<*>>(cause.javaClass) { it.superclass }.any { it.name in names }
         }
 
-    /** Runs [action]; a dead Bluetooth service calls [onDeath] instead of crashing. Anything else is rethrown. */
+    /** Permission can disappear between a successful check and the next Bluetooth call. */
+    fun unavailable(error: Throwable): Boolean = error is SecurityException || died(error)
+
+    /** Only handle loss of Bluetooth access. Surface unrelated programming errors. */
     inline fun guard(onDeath: (Throwable) -> Unit, action: () -> Unit) {
         try {
             action()
         } catch (error: RuntimeException) {
-            if (died(error)) onDeath(error) else throw error
+            if (unavailable(error)) onDeath(error) else throw error
         }
     }
 }

@@ -321,10 +321,11 @@ await FitbitAir.keepLinkWarm(true);  // e.g. when your relay starts
 await FitbitAir.keepLinkWarm(false); // when it stops
 ```
 
-The warm link never writes on its own and does not compete with Google Health;
-Android reconnects it when the Air returns to range. If it stops receiving
-from the Air, a command continues on a fresh connection and the link is
-rebuilt, as it is after Bluetooth is switched back on.
+The idle relay waits for Android to report a connection before joining it.
+This gives Google Health a chance to reconnect first after Bluetooth restarts
+or the tracker returns to range. If no link is available, a command can still
+open a fresh connection. After a fresh connection closes, idle joins wait up
+to ten seconds for the Bluetooth link to settle. Alerts skip this idle wait.
 `FitbitAirDiagnostics.readLinkHealth()` reports how often that happened.
 
 ## Current scope

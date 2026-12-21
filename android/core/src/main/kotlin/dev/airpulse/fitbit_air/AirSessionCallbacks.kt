@@ -7,7 +7,7 @@ internal class AirSessionCallbacks<T : Any>(
     private val current: () -> T?,
     /** When set, a dead Bluetooth service ends the session here instead of crashing the app. */
     private val onServiceDied: ((Throwable) -> Unit)? = null,
-    private val isServiceDeath: (Throwable) -> Boolean = { AirBluetoothService.died(it) },
+    private val isServiceDeath: (Throwable) -> Boolean = { AirBluetoothService.unavailable(it) },
     private val post: (() -> Unit) -> Unit,
 ) {
     fun dispatch(session: T, action: () -> Unit) {

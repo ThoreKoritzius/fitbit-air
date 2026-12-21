@@ -79,8 +79,11 @@ No push provider or end-to-end remote delivery has been tested by this example.
 
 The optional `fitbit_air_commands.dart` library provides a bounded queue in one
 Dart isolate. It rejects expired commands, rechecks expiry after queue/rate-limit
-delays, remembers accepted IDs even after ambiguous failures, and does not
-automatically retry a device command. Deduplication is bounded by both a time
+delays, and remembers accepted IDs even after ambiguous failures. Android
+checks the same expiry after waiting for a link release and again after the
+initial settings read, before sending a haptic write. Once a write starts,
+verification and restoration can finish past the deadline. The optional
+`retryUnsent` policy only retries a failure known to precede a write. Deduplication is bounded by both a time
 window and cache capacity; it is not a durable at-most-once delivery guarantee.
 
 Use `AirHapticCommand.fromEventKey` with a stable source namespace and an ID for

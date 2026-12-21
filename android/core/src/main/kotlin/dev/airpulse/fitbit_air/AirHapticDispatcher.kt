@@ -259,7 +259,9 @@ class AirHapticDispatcher internal constructor(
             done(result.fold(
                 onSuccess = { AirHapticDispatchResult(AirHapticDispatchStatus.COMPLETED) },
                 onFailure = { error ->
-                    AirHapticDispatchResult(AirHapticDispatchStatus.FAILED, error as? FitbitAirException
+                    if (error is FitbitAirException && error.code == AirCommandFailure.EXPIRED) {
+                        AirHapticDispatchResult(AirHapticDispatchStatus.EXPIRED)
+                    } else AirHapticDispatchResult(AirHapticDispatchStatus.FAILED, error as? FitbitAirException
                         ?: FitbitAirException("DISPATCH_FAILED", "Haptic dispatch failed."))
                 },
             ))
@@ -275,15 +277,15 @@ class AirHapticDispatcher internal constructor(
 
         internal fun runnerFor(air: FitbitAir) = AirHapticRunner { command, done ->
             when (command.kind) {
-                AirHapticKind.TAP -> air.tap(command.intensity) { result ->
+                AirHapticKind.TAP -> air.tap(command.intensity, command.expiresAtMillis) { result ->
                     done(result.fold({ if (it.verified) Result.success(Unit) else unverified("Tap was not verified.") },
                         { Result.failure(it) }))
                 }
-                AirHapticKind.SINGLE_PULSE -> air.pulse { result ->
+                AirHapticKind.SINGLE_PULSE -> air.pulse(command.expiresAtMillis) { result ->
                     done(result.fold({ if (it.verified) Result.success(Unit) else unverified("Pulse was not verified.") },
                         { Result.failure(it) }))
                 }
-                AirHapticKind.PREVIEW -> air.vibrate { result ->
+                AirHapticKind.PREVIEW -> air.vibrate(command.expiresAtMillis) { result ->
                     done(result.fold({
                         if (it.verified && it.restored) Result.success(Unit) else unverified("Restoration was not verified.")
                     }, { Result.failure(it) }))

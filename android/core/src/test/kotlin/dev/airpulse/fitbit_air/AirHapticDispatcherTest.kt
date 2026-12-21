@@ -223,4 +223,14 @@ class AirHapticDispatcherTest {
         assertThrows<IllegalArgumentException> { id(" ", "key") }
         assertThrows<IllegalArgumentException> { id("src", "") }
     }
+
+    @Test fun `expiry during a release is terminal even with unsent retry enabled`() {
+        reply = { failure(AirCommandFailure.EXPIRED) }
+        val results = dispatcher().send(command("held"))
+        time.elapse(60_000)
+        assertEquals(AirHapticDispatchStatus.EXPIRED, results.single().status)
+        assertEquals(1, calls.size)
+        assertEquals(AirCommandFailure.EXPIRED,
+            AirCommandFailure.code(AirCommandFailure.Expired(), false, "HAPTIC_FAILED"))
+    }
 }
