@@ -7,15 +7,14 @@ import android.service.notification.StatusBarNotification
 
 class CalendarNotificationListener : NotificationListenerService() {
     override fun onListenerConnected() {
-        instance = this
-        connected = true
-        RelayAutoResume.resume(applicationContext, "listener")
+        if (binding.connect(this, CalendarRelayService.isStopping)) {
+            RelayAutoResume.resume(applicationContext, "listener")
+        }
     }
 
     override fun onListenerDisconnected() {
+        if (!binding.detach(this)) return
         RelayConversations.stopCapture()
-        instance = null
-        connected = false
         if (!CalendarRelayService.hasAccess(this)) {
             // Access revoked: the user turned notifications off.
             RelayAutoResume.setWanted(this, false)
@@ -28,10 +27,10 @@ class CalendarNotificationListener : NotificationListenerService() {
     }
 
     override fun onDestroy() {
-        RelayConversations.stopCapture()
-        instance = null
-        connected = false
-        CalendarRelayService.active?.requestStop("Notification listener stopped. Start the relay again when access is available.")
+        if (binding.detach(this)) {
+            RelayConversations.stopCapture()
+            CalendarRelayService.active?.requestStop("Notification listener stopped. Start the relay again when access is available.")
+        }
         super.onDestroy()
     }
 
@@ -127,7 +126,9 @@ class CalendarNotificationListener : NotificationListenerService() {
             instance?.getActiveNotifications(arrayOf(key))?.any { it.key == key && !it.isOngoing } == true
         }.getOrDefault(false)
 
-        private var instance: CalendarNotificationListener? = null
+        private val binding = RelayListenerBinding<CalendarNotificationListener>()
+        private val instance get() = binding.current
+        internal fun takeDeferredResume() = binding.takeDeferredResume()
 
         @Suppress("DEPRECATION")
         fun latestMessageTimestamp(notification: Notification): Long? {
@@ -228,7 +229,6 @@ class CalendarNotificationListener : NotificationListenerService() {
             isAlarm = notification.category == Notification.CATEGORY_ALARM,
         )
 
-        var connected = false
-            private set
+        val connected get() = instance != null
     }
 }

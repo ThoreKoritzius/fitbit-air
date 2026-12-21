@@ -4,6 +4,13 @@ Air Relay only; the `fitbit_air` package is not republished.
 
 ### Air Relay
 
+- Incoming calls skip the notification cooldown. A call arriving during a
+  vibration waits for handover and is checked again before ringing.
+- Skip unnecessary waits when an alert expires before dispatch or cannot
+  meet its retry deadline. Skipped batches no longer extend the cooldown.
+- Recover when Android reconnects notification access while the relay is
+  still shutting down. Turning off the relay or revoking access still wins.
+
 - Choose three or four pulses alongside the existing one and two. Try it starts
   immediately when the relay is idle, even just after another preview.
 - Firmware 67.20001.254.14 still supports vibration alerts on the tested Air,

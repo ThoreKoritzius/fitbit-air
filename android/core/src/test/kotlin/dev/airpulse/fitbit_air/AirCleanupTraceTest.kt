@@ -4,6 +4,22 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
 class AirCleanupTraceTest {
+    @Test fun `timing preserves first write through verification and multiple pulses`() {
+        var now = 900L
+        val timing = AirCommandTiming { now }
+        val trace = AirCleanupTrace()
+        now += 80
+        timing.mark(AirCommandTiming.Stage.POST)
+        now += 700
+        timing.mark(AirCommandTiming.Stage.POST)
+        now += 100
+        timing.mark(AirCommandTiming.Stage.HANDOFF)
+        now += 300
+        timing.mark(AirCommandTiming.Stage.FINISH)
+        timing.appendTo(trace)
+        assertEquals(mapOf("firstWriteMs" to "80", "handoffStartMs" to "880", "transportEndMs" to "1180"), trace.snapshot())
+    }
+
     @Test fun `failed disconnect does not prevent close or expose exception text`() {
         val trace = AirCleanupTrace()
         var closed = false

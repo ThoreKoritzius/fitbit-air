@@ -138,6 +138,7 @@ internal class FitbitAirClient(
     private val txQueue = AirTxQueue()
     private var sessionStarted = false
     private var commandExpiry: Long? = null
+    @Volatile private var timing: AirCommandTiming? = null
     private var nativeStart: Any? = null
     private var timeout: Runnable? = null
     private var activeOperation: Operation? = null
@@ -687,6 +688,7 @@ internal class FitbitAirClient(
         heartRateSubscribed = false
         activeOperation = operation
         commandExpiry = expiresAt
+        timing = AirCommandTiming { SystemClock.elapsedRealtime() }
         cleanupOperation = when (operation) {
             Operation.ReadHeartRate -> "ReadHeartRate"
             Operation.ReadDeviceInfo -> "ReadDeviceInfo"
@@ -1437,6 +1439,7 @@ internal class FitbitAirClient(
      */
     private fun holdWhileChannelBusy(activeGatt: BluetoothGatt, device: BluetoothDevice) {
         val now = SystemClock.elapsedRealtime()
+        timing?.mark(AirCommandTiming.Stage.LINK)
         val history = if (usingWarmLink) warmLink?.recentTraffic(now) else null
         val activity = if (history != null) AirChannelActivity(observeMillis = 0) else AirChannelActivity()
         activity.begin(now)
@@ -1445,6 +1448,12 @@ internal class FitbitAirClient(
         val tick = object : Runnable {
             override fun run() {
                 if (channelActivity !== activity || activeGatt !== gatt) return
+                // No session has started. Stop occupying the queue when an alert
+                // expires during a sync, without interrupting Google Health.
+                if (commandExpiry?.let { wallClock() >= it } == true) {
+                    finishError(AirCommandFailure.EXPIRED, "The haptic command expired before the handshake.")
+                    return
+                }
                 val now = SystemClock.elapsedRealtime()
                 if (activity.decide(now) == AirChannelActivity.Decision.WAIT) {
                     handler.postDelayed(this, HOLD_TICK_MS)
@@ -1529,6 +1538,7 @@ internal class FitbitAirClient(
             val newStack = Stack(BluetoothAddressNodeKey(device.address), sink.thisPointer, source.thisPointer, DtlsSocketNetifGattlink(), false)
             stack = newStack
             val coap = CoapEndpoint()
+            timing?.mark(AirCommandTiming.Stage.HANDSHAKE)
             endpoint = coap
             coap.attach(newStack)
             disposables.add(newStack.stackEventObservable.subscribe({ event ->
@@ -1544,6 +1554,7 @@ internal class FitbitAirClient(
                 sessionCallbacks.dispatch(coap) {
                     if (state.state == TLS_STATE_SESSION && !sessionStarted) {
                         sessionStarted = true
+                        timing?.mark(AirCommandTiming.Stage.SESSION)
                         handshakeDeadline?.let(handler::removeCallbacks)
                         handshakeDeadline = null
                         // The idle link runs at ~150 ms with peripheral latency, so each
@@ -1960,6 +1971,8 @@ internal class FitbitAirClient(
     }
 
     private fun postSettings(coap: CoapEndpoint, body: ByteArray): Single<Boolean> {
+        val operationTiming = timing
+        if (endpoint === coap) operationTiming?.mark(AirCommandTiming.Stage.POST)
         val request = OutgoingRequestBuilder("/settings", Method.POST)
             .expectSuccess(false).forceNonBlockwise(true).maxResendCount(0)
             .body(body).build()
@@ -2155,6 +2168,7 @@ internal class FitbitAirClient(
             done()
             return
         }
+        timing?.mark(AirCommandTiming.Stage.HANDOFF)
         val pending = Handoff(done)
         handoff = pending
         timeout?.let(handler::removeCallbacks)
@@ -2253,6 +2267,11 @@ internal class FitbitAirClient(
             handoffOutcome = "interrupted"
         }
         val trace = AirCleanupTrace()
+        timing?.let {
+            it.mark(AirCommandTiming.Stage.FINISH)
+            it.appendTo(trace)
+        }
+        timing = null
         handoffOutcome?.let { trace.note("channelHandoff", it) }
         handoffOutcome = null
         val closingGatt = gatt

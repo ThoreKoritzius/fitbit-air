@@ -179,6 +179,19 @@ class AirHandoffTest {
         }
     }
 
+    @Test fun `expired alert releases the queue while Google Health remains busy`() = warmFixture {
+        field("commandExpiry").set(client, now + 200)
+        invoke("holdWhileChannelBusy", gatt, device)
+        repeat(3) { (field("channelActivity").get(client) as AirChannelActivity).record(0, 200) }
+        delayed.removeAt(0).run()
+        verifyNoInteractions(reply)
+        now += 200
+        delayed.removeAt(0).run()
+        verify(reply).error(AirCommandFailure.EXPIRED, "The haptic command expired before the handshake.")
+        verify(gatt, never()).getService(any(UUID::class.java))
+        assertNull(field("channelActivity").get(client))
+    }
+
     @Test fun `Google Health sync beginning during native drain postpones the handshake`() = warmFixture {
         invoke("holdWhileChannelBusy", gatt, device)
         delayed.removeAt(0).run()

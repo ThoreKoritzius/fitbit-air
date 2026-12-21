@@ -232,6 +232,56 @@ void main() {
     });
   });
 
+  test(
+    'an impossible deadline frees the queue without shortening the rate limit',
+    () {
+      fakeAsync((time) {
+        final dispatcher = AirHapticDispatcher();
+        dispatcher.submit(command('first'));
+        time.flushMicrotasks();
+        AirHapticDispatchResult? dropped;
+        dispatcher
+            .submit(command('no-time', lifetime: 2))
+            .then((r) => dropped = r);
+        dispatcher.submit(command('next'));
+        time.flushMicrotasks();
+        expect(dropped?.status, AirHapticDispatchStatus.expired);
+        expect(dropped?.attempts, 0);
+        time.elapse(const Duration(milliseconds: 1999));
+        expect(calls.length, 1);
+        time.elapse(const Duration(milliseconds: 1));
+        expect(calls.length, 2);
+        dispatcher.close();
+      });
+    },
+  );
+
+  test(
+    'an impossible retry frees the next command and retains the original attempt',
+    () {
+      fakeAsync((time) {
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          calls.add(call.method);
+          if (calls.length == 1) throw PlatformException(code: 'AIR_NO_REPLY');
+          return success;
+        });
+        final dispatcher = AirHapticDispatcher();
+        AirHapticDispatchResult? dropped;
+        dispatcher
+            .submit(command('no-retry', lifetime: 3))
+            .then((r) => dropped = r);
+        dispatcher.submit(command('fresh'));
+        time.flushMicrotasks();
+        expect(dropped?.status, AirHapticDispatchStatus.expired);
+        expect(dropped?.attempts, 1);
+        expect(calls.length, 1);
+        time.elapse(const Duration(seconds: 2));
+        expect(calls.length, 2);
+        dispatcher.close();
+      });
+    },
+  );
+
   test('rechecks expiry after waiting for the rate limit', () {
     fakeAsync((time) {
       final dispatcher = AirHapticDispatcher();

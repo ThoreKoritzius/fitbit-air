@@ -6,7 +6,8 @@ package dev.airpulse.fitbit_air_example
  * Every command opens a tracker session that competes with Google Health. The
  * first alert dispatches immediately; alerts arriving while a command runs or
  * within [cooldownMillis] after it finished join one follow-up command, sent
- * when the cooldown ends. A burst therefore costs at most two sessions.
+ * when the cooldown ends. Calls bypass that timer but never overlap a command.
+ * Keep queued messages separate so an ended call cannot release them early.
  *
  * Google Health resynchronizes at the handoff; manual syncs started 4–17 s
  * later completed in 5–12 s on a Pixel 7 Pro. The 15 s cooldown lets such a
@@ -23,6 +24,7 @@ internal class RelayCoalescer(private val cooldownMillis: Long = 15_000) {
     private var running = false
     private var lastFinishedAt: Long? = null
     private val waiting = mutableListOf<String>()
+    private val calls = mutableSetOf<String>()
 
     val hasFollowUp: Boolean get() = waiting.isNotEmpty()
 
@@ -33,13 +35,16 @@ internal class RelayCoalescer(private val cooldownMillis: Long = 15_000) {
         return true
     }
 
-    fun onAlert(alertId: String, nowMillis: Long): Decision {
+    fun onAlert(alertId: String, nowMillis: Long, call: Boolean = false): Decision {
         val cooled = lastFinishedAt.let { it == null || nowMillis - it >= cooldownMillis }
-        if (!running && waiting.isEmpty() && cooled) {
+        if (!running && waiting.isEmpty() && (call || cooled)) {
             running = true
             return Decision.DispatchNow
         }
         waiting.add(alertId)
+        if (call) calls.add(alertId)
+        // Replace a pending ordinary timer if a call joins an idle queue.
+        if (call && !running) return Decision.Merged(nowMillis)
         // A running command schedules the follow-up when it finishes.
         val scheduleAt = if (!running && waiting.size == 1) lastFinishedAt!! + cooldownMillis else null
         return Decision.Merged(scheduleAt)
@@ -49,18 +54,34 @@ internal class RelayCoalescer(private val cooldownMillis: Long = 15_000) {
     fun onFinished(nowMillis: Long): Long? {
         running = false
         lastFinishedAt = nowMillis
-        return if (waiting.isEmpty()) null else nowMillis + cooldownMillis
+        return nextDeadline(nowMillis)
+    }
+
+    /** No transport work took place. Keep the last actual command's deadline. */
+    fun onSkipped(nowMillis: Long): Long? {
+        running = false
+        return nextDeadline(nowMillis)
+    }
+
+    private fun nextDeadline(nowMillis: Long): Long? = when {
+        waiting.isEmpty() -> null
+        calls.isNotEmpty() -> nowMillis
+        else -> maxOf(nowMillis, (lastFinishedAt ?: nowMillis) + cooldownMillis)
     }
 
     /** Starts the follow-up command and returns the alerts it represents. */
     fun takeFollowUp(): List<String> {
         check(!running && waiting.isNotEmpty()) { "No follow-up is ready." }
         running = true
-        return waiting.toList().also { waiting.clear() }
+        if (calls.isEmpty()) return cancelFollowUp()
+        val batch = waiting.filter { it in calls }
+        waiting.removeAll(calls)
+        calls.clear()
+        return batch
     }
 
     /** Drops a waiting follow-up (relay stopping) and returns its alerts. */
-    fun cancelFollowUp(): List<String> = waiting.toList().also { waiting.clear() }
+    fun cancelFollowUp(): List<String> = waiting.toList().also { waiting.clear(); calls.clear() }
 
     /** The alerts waiting for the follow-up, without taking them. */
     val followUp: List<String> get() = waiting.toList()

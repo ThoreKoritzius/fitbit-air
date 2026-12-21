@@ -102,7 +102,12 @@ Future<void> airCalendarRelay() async {
       final args = Map<String, Object?>.from(call.arguments as Map);
       try {
         final result = await operations.run(() async {
-          if (ringStopped) return null;
+          final expiresAt = args['expiresAt'] as int?;
+          if (ringStopped ||
+              (expiresAt != null &&
+                  DateTime.now().millisecondsSinceEpoch >= expiresAt)) {
+            return null;
+          }
           return FitbitAir.ring(
             intensity: args['intensity'] == null
                 ? null
@@ -112,7 +117,9 @@ Future<void> airCalendarRelay() async {
           );
         });
         // The call ended before the ring could start: nothing was sent.
-        if (result == null) return {'status': 'expired'};
+        if (result == null) {
+          return {'status': 'expired', 'beforeTransport': true};
+        }
         return {
           'status': result.pulses > 0 ? 'completed' : 'expired',
           'pulses': result.pulses,
@@ -163,7 +170,11 @@ Future<void> airCalendarRelay() async {
         ),
       ),
     );
-    return {'status': result.status.name, 'errorCode': result.error?.code};
+    return {
+      'status': result.status.name,
+      'errorCode': result.error?.code,
+      'beforeTransport': result.attempts == 0,
+    };
   });
   // Commands then reuse an open link: about a second faster per alert.
   try {

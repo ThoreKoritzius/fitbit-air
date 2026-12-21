@@ -27,6 +27,17 @@ class RelayActivityTest {
         assertEquals("expired", RelayWorkerResult.decode(mapOf("status" to "expired")).stage)
     }
 
+    @Test fun onlyExplicitPreTransportExpiryCanSkipCooldown() {
+        fun skipped(status: String, before: Any?) = RelayWorkerResult.decode(
+            mapOf("status" to status, "beforeTransport" to before)
+        ).skippedBeforeTransport
+        assertTrue(skipped("expired", true))
+        assertFalse(skipped("expired", null))
+        assertFalse(skipped("expired", "true"))
+        assertFalse(skipped("failed", true))
+        assertFalse(skipped("completed", true))
+    }
+
     @Test fun errorMessagesAreNeverCopiedIntoHistory() {
         val value = RelayWorkerResult.decode(mapOf("status" to "failed", "errorCode" to "TIMEOUT", "error" to "private data"))
         assertEquals("TIMEOUT", value.errorCode)
