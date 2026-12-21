@@ -1697,7 +1697,10 @@ internal class FitbitAirClient(
                 .expectSuccess(false).forceNonBlockwise(true).maxResendCount(0).build()
             coap.responseFor(request).flatMap { response ->
                 if (response.responseCode.responseClass.toInt() != 2) {
-                    Single.error(AirBatteryRead.Rejected())
+                    val code = response.responseCode
+                    if (code.responseClass.toInt() == 4 && code.detail.toInt() in setOf(1, 3)) {
+                        Single.error(AirBatteryRead.AccessDenied())
+                    } else Single.error(AirBatteryRead.Rejected())
                 } else response.body.asData().map { bytes -> AirBatteryRead.parse(bytes) }
             }
         }

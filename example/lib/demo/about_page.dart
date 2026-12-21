@@ -120,7 +120,9 @@ class AboutPage extends StatelessWidget {
                           : 'Firmware $firmware',
                     ),
                     subtitle: Text(
-                      ok == true
+                      controller.batteryUnavailable
+                          ? 'Check battery in Google Health. Vibration alerts use a separate request.'
+                          : ok == true
                           ? 'Tested with this version'
                           : controller.firmwareWorks
                           ? 'Secure connection verified on this Air.'

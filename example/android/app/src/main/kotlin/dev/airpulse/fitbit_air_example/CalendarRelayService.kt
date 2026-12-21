@@ -540,19 +540,23 @@ class CalendarRelayService : Service() {
         check(config.silence.reason(System.currentTimeMillis()) == null) { "Resume the relay or leave quiet hours before trying a vibration." }
         val selected = preset?.let { RelayPreset.parse(it) } ?: config.defaultPreset
         require(selected != RelayPreset.MUTE)
-        submit(null, System.currentTimeMillis(), RelayMatch(selected, 2), completion)
+        // Never merge a preview into an unrelated alert and report the wrong pattern as sent.
+        check(pending == 0 && coalescer.startPreview()) { "Wait for notification delivery before trying a vibration." }
+        val id = nextId()
+        val now = System.currentTimeMillis()
+        if (completion != null) previewReplies[id] = completion
+        val match = RelayMatch(selected, 2)
+        record(id, null, now, "detected", match = match)
+        dispatch(id, null, now, now + 30_000, match, null)
     }
 
     private fun submit(sbnPackage: String?, postedAt: Long, match: RelayMatch,
-                       completion: ((RelayWorkerResult) -> Unit)? = null,
                        ringingCall: RelayRingingCalls.Ring? = null, reminder: RelayReminders.Reminder? = null) {
         val id = nextId()
         if (choices.size >= 256) {
             record(id, sbnPackage, postedAt, "queue_full")
-            completion?.invoke(RelayWorkerResult("failed", "QUEUE_FULL"))
             return
         }
-        if (completion != null) previewReplies[id] = completion
         if (ringingCall != null) {
             if (callIds.size >= 64) callIds.clear()
             callIds += id
@@ -583,7 +587,6 @@ class CalendarRelayService : Service() {
         handler.removeCallbacks(followUp)
         coalescer.cancelFollowUp().forEach { id ->
             choices.remove(id)
-            previewReplies.remove(id)?.invoke(RelayWorkerResult("failed", "SUPPRESSED"))
             inFlight.remove(id)?.let { (source, postedAt) -> record(id, source, postedAt, reason) }
         }
         if (holdingFollowUp) { holdingFollowUp = false; end() }
@@ -614,7 +617,6 @@ class CalendarRelayService : Service() {
             }
             if (stage == null) true else {
                 record(id, source.first, source.second, stage, match = choice.match)
-                previewReplies.remove(id)?.invoke(RelayWorkerResult("failed", "EXPIRED"))
                 false
             }
         }
@@ -622,8 +624,6 @@ class CalendarRelayService : Service() {
         fresh.forEach { record(it.first, it.second.first, it.second.second, "combined", match = it.third.match) }
         if (winner != null) {
             val id = nextId()
-            val replies = fresh.mapNotNull { previewReplies.remove(it.first) }
-            if (replies.isNotEmpty()) previewReplies[id] = { result -> replies.forEach { it(result) } }
             dispatch(id, winner.second.first, winner.second.second, winner.second.second + 30_000,
                 winner.third.match, winner.third.ringingCall)
         } else coalescer.onFinished(now)

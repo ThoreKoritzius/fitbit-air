@@ -491,7 +491,12 @@ implementation intact.
 
 ### Home battery and connection
 
-Home shows the last battery percentage, a low-battery accent at 20% or below,
+On firmware 67.20001.254.14 the battery tile opens a Google Health shortcut.
+The Air rejected the secure read and exposed no standard Bluetooth battery
+characteristic. The app invalidates the percentage after a firmware change.
+An explicit access denial also stops scheduled reads on that firmware.
+
+On supported firmware Home shows the last battery percentage, a low-battery accent at 20% or below,
 and a small clock badge on readings older than an hour. Tap it to see when it was checked,
 whether it was on its charger then, and an Update battery action. Readings and
 their original timestamps survive app restarts in local preferences excluded

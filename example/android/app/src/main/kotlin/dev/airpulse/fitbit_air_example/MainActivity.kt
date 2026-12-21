@@ -52,9 +52,25 @@ class MainActivity : FlutterActivity() {
                             edit.apply()
                             result.success(null)
                         }
+                        "openGoogleHealth" -> {
+                            val launch = packageManager.getLaunchIntentForPackage("com.fitbit.FitbitMobile")
+                            result.success(launch != null && try {
+                                startActivity(launch)
+                                true
+                            } catch (_: ActivityNotFoundException) { false }
+                              catch (_: SecurityException) { false })
+                        }
+                        "invalidateBattery" -> {
+                            val edit = getSharedPreferences("air_battery", MODE_PRIVATE).edit().clear()
+                            call.argument<String>("deniedFirmware")?.let { edit.putString("deniedFirmware", it) }
+                            edit.apply()
+                            result.success(null)
+                        }
                         "batteryCache" -> {
                             val cache = getSharedPreferences("air_battery", MODE_PRIVATE)
-                            result.success(if (!cache.contains("percent")) null else mapOf(
+                            result.success(if (!cache.contains("percent")) mapOf(
+                                "deniedFirmware" to cache.getString("deniedFirmware", null)
+                            ) else mapOf(
                                 "percent" to cache.getInt("percent", 0),
                                 "readAt" to cache.getLong("readAt", 0),
                                 "onCharger" to if (cache.contains("onCharger")) cache.getBoolean("onCharger", false) else null))
@@ -64,7 +80,7 @@ class MainActivity : FlutterActivity() {
                             val readAt = requireNotNull(call.argument<Number>("readAt")).toLong()
                             require(percent in 0..100 && readAt > 0)
                             val edit = getSharedPreferences("air_battery", MODE_PRIVATE).edit()
-                                .putInt("percent", percent).putLong("readAt", readAt)
+                                .remove("deniedFirmware").putInt("percent", percent).putLong("readAt", readAt)
                             val charging = call.argument<Boolean>("onCharger")
                             if (charging == null) edit.remove("onCharger") else edit.putBoolean("onCharger", charging)
                             edit.apply()

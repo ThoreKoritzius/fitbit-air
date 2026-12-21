@@ -26,6 +26,13 @@ internal class RelayCoalescer(private val cooldownMillis: Long = 15_000) {
 
     val hasFollowUp: Boolean get() = waiting.isNotEmpty()
 
+    /** A manual preview can skip idle cooldown, never a delivery or queued alert. */
+    fun startPreview(): Boolean {
+        if (running || waiting.isNotEmpty()) return false
+        running = true
+        return true
+    }
+
     fun onAlert(alertId: String, nowMillis: Long): Decision {
         val cooled = lastFinishedAt.let { it == null || nowMillis - it >= cooldownMillis }
         if (!running && waiting.isEmpty() && cooled) {

@@ -411,7 +411,7 @@ class RelayPanel extends StatelessWidget {
         title: 'Check compatibility',
         body:
             'Firmware ${state.firmware} hasn’t been verified yet. '
-            'Try a battery check on Device. If it fails, open the battery details for the error code.',
+            'Try a vibration on Device to check the connection.',
         action: Wrap(
           children: [
             TextButton(
@@ -607,12 +607,34 @@ class _BatteryTile extends StatelessWidget {
     final battery = state.battery;
     final low = battery != null && battery.percent <= 20;
     final accent = low ? colors.error : colors.primary;
+    if (state.batteryUnavailable) {
+      return _Tile(
+        key: const ValueKey('home-battery'),
+        onTap: () => AirStatusStrip.showDetails(context, state),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text('Air battery', style: theme.textTheme.labelLarge),
+            const SizedBox(height: 12),
+            Icon(Icons.battery_unknown_outlined, color: colors.primary),
+            const SizedBox(height: 8),
+            Text(
+              'Google Health',
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: colors.primary,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     final caption = state.batteryReading
         ? 'Checking…'
-        : battery?.onCharger == true
-        ? 'On charger'
         : state.batteryStale
         ? AirStatusStrip.readingAge(state.batteryReadAt)
+        : battery?.onCharger == true
+        ? 'On charger'
         : state.batteryError != null && battery == null
         ? 'Tap to retry'
         : null;

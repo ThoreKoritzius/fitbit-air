@@ -5,6 +5,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RelayCoalescerTest {
+    @Test fun previewSkipsIdleCooldownButProtectsRealAlerts() {
+        val c = RelayCoalescer()
+        assertTrue(c.startPreview())
+        assertFalse(c.startPreview())
+        c.onFinished(100)
+        assertTrue(c.startPreview())
+        assertEquals(Decision.Merged(null), c.onAlert("real", 200))
+        assertEquals(15300L, c.onFinished(300))
+        assertFalse(c.startPreview())
+        assertEquals(listOf("real"), c.takeFollowUp())
+        assertFalse(c.startPreview())
+        c.onFinished(16000)
+        assertEquals(Decision.Merged(31000), c.onAlert("next", 17000))
+    }
+
     @Test fun firstAlertDispatchesImmediately() {
         assertEquals(Decision.DispatchNow, RelayCoalescer(20_000).onAlert("a", 0))
     }

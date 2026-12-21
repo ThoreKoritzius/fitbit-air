@@ -212,6 +212,10 @@ FitbitAir.watchConnection().listen((event) {
 final rssi = await FitbitAir.readSignalStrength(); // e.g. -67 dBm
 ```
 
+On firmware `67.20001.254.14` the Air returned CoAP 4.01 Unauthorized for
+the battery request. The app directs you to Google Health. The SDK reports
+`BATTERY_ACCESS_DENIED` on 4.01 or 4.03. Vibration alerts are independent.
+
 `readBattery()` opens a short secure session (a few seconds) that waits while
 Google Health is syncing, so read it on demand rather than polling frequently.
 Connection events and signal strength do not touch the secure channel.

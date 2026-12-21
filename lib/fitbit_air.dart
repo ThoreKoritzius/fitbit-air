@@ -756,6 +756,7 @@ enum AirFailureKind {
     'RING_FAILED' ||
     'HAPTIC_PULSE_FAILED' ||
     'HAPTIC_FAILED' ||
+    'BATTERY_ACCESS_DENIED' ||
     'BATTERY_REJECTED' ||
     'BATTERY_FORMAT' ||
     'BATTERY_READ_FAILED' ||

@@ -119,14 +119,18 @@ class DeviceOverview extends StatelessWidget {
                     ? Icons.battery_charging_full
                     : Icons.battery_std,
                 title: 'Battery',
-                value: battery == null
+                value: state.batteryUnavailable
+                    ? 'Unavailable'
+                    : battery == null
                     ? state.batteryPending
                           ? 'Checking…'
                           : state.batteryError != null
                           ? 'Check failed'
                           : 'Not checked'
                     : '${battery.percent}%',
-                detail: battery == null && state.batteryError != null
+                detail: state.batteryUnavailable
+                    ? 'See Google Health'
+                    : battery == null && state.batteryError != null
                     ? 'Tap for details'
                     : AirStatusStrip.readingAge(state.batteryReadAt),
                 color: battery != null && battery.percent <= 20
@@ -215,6 +219,8 @@ class DeviceOverview extends StatelessWidget {
                 if (firmware != null)
                   'Firmware $firmware · ${FitbitAir.testedFirmware.contains(firmware)
                       ? 'tested'
+                      : state.batteryUnavailable
+                      ? 'Battery in Google Health'
                       : state.workingFirmware == firmware
                       ? 'Secure connection verified on this Air'
                       : 'Compatibility unverified'}',
