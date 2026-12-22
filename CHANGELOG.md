@@ -4,6 +4,9 @@ Air Relay only; the `fitbit_air` package is not republished.
 
 ### Air Relay
 
+- Fix a crash when the Air reports a connection error after a request has
+  timed out or the session has closed. Active requests still report failures.
+
 - Incoming calls skip the notification cooldown. A call arriving during a
   vibration waits for handover and is checked again before ringing.
 - Skip unnecessary waits when an alert expires before dispatch or cannot

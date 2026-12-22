@@ -4,9 +4,21 @@
 package com.fitbit.goldengate.bindings.coap.data
 
 import io.reactivex.Observer
-import io.reactivex.internal.util.EmptyComponent
+import io.reactivex.disposables.Disposable
 import java.io.InputStream
 import java.net.URI
+
+/**
+ * Progress observer for requests that set none. Unlike RxJava's EmptyComponent,
+ * its onError ignores the error: EmptyComponent hands it to RxJavaPlugins, which
+ * crashes the Golden Gate loop thread that reports CoAP errors.
+ */
+internal object IgnoringProgressObserver : Observer<Int> {
+    override fun onSubscribe(d: Disposable) = d.dispose()
+    override fun onNext(t: Int) = Unit
+    override fun onError(e: Throwable) = Unit
+    override fun onComplete() = Unit
+}
 
 /**
  * Base class for [MessageBuilder] providing common implementation
@@ -15,7 +27,7 @@ abstract class BaseOutgoingMessageBuilder<T : Message> : OutgoingMessageBuilder<
 
     internal val options = Options()
     internal var body: OutgoingBody = EmptyOutgoingBody()
-    internal var progressObserver: Observer<Int> = EmptyComponent.asObserver<Int>()
+    internal var progressObserver: Observer<Int> = IgnoringProgressObserver
 
     override fun option(option: Option): OutgoingMessageBuilder<T> {
         options.add(option)

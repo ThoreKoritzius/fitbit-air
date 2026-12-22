@@ -108,7 +108,10 @@ internal class SingleCoapResponseListener(
 
     private fun emitFailedCompletion(throwable: Throwable) {
         completed = true
-        responseEmitter.onError(throwable)
+        // The request may already be disposed (timeout or session teardown) when
+        // the native loop reports its error; onError would then hand it to
+        // RxJavaPlugins and crash the Golden Gate loop thread.
+        responseEmitter.tryOnError(throwable)
         request.progressObserver.onError(throwable)
     }
 
