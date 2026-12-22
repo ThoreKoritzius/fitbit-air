@@ -218,6 +218,7 @@ internal class FitbitAirClient(
         if (deviceId != null && !BluetoothAdapter.checkBluetoothAddress(deviceId)) {
             return reply.error("INVALID_DEVICE", "Provide a valid Bluetooth address or null.")
         }
+        if (targetDeviceAddress != deviceId) capabilities.clear()
         targetDeviceAddress = deviceId
         reply.success(null)
     }
@@ -262,7 +263,24 @@ internal class FitbitAirClient(
         }
     }
 
-    fun readBattery(reply: AirReply) = withBluetoothPermission(reply) { startOperation(reply, Operation.ReadBattery) }
+    private val capabilities = AirCapabilityCache { SystemClock.elapsedRealtime() }
+
+    @SuppressLint("MissingPermission")
+    fun currentCapabilities(reply: AirReply) = withBluetoothPermission(reply) {
+        if (isBusy) return@withBluetoothPermission reply.error("BUSY", "An operation is already running.")
+        val device = findBondedAir()
+        if (device == null) {
+            capabilities.clear()
+            reply.error("AIR_NOT_FOUND", "No bonded Fitbit Air found.")
+        } else {
+            capabilities.select(device.address)
+            reply.success(capabilities.current().toMap())
+        }
+    }
+
+    fun readBattery(reply: AirReply, force: Boolean = false) = withBluetoothPermission(reply) {
+        startOperation(reply, Operation.ReadBattery, forceBattery = force)
+    }
 
     fun readSignalStrength(reply: AirReply) = withBluetoothPermission(reply) { startOperation(reply, Operation.ReadSignalStrength) }
 
@@ -633,6 +651,7 @@ internal class FitbitAirClient(
         deviceId: String? = null,
         requireBonded: Boolean = deviceId == null,
         expiresAt: Long? = null,
+        forceBattery: Boolean = false,
     ) {
         if (expiresAt != null && wallClock() >= expiresAt) {
             result.error(AirCommandFailure.EXPIRED, "The haptic command expired before connection.")
@@ -650,7 +669,17 @@ internal class FitbitAirClient(
         // Waiting is tracked, so cancelling or closing fails it and it never starts.
         // Capture the resolved address and bond requirement so a later target change or
         // unpair during cooldown cannot redirect or bypass the bond check.
-        val address = if (requireBonded) findBondedAir(deviceId)?.address else deviceId
+        val bonded = if (requireBonded) findBondedAir(deviceId) else null
+        val address = if (requireBonded) bonded?.address else deviceId
+        if (operation == Operation.ReadBattery || operation == Operation.ReadDeviceInfo) {
+            if (address == null) capabilities.clear() else capabilities.select(address)
+            if (operation == Operation.ReadBattery) {
+                capabilities.blockedBatteryCode(forceBattery)?.let {
+                    result.error(it, "Direct battery access is unavailable. Check Google Health.")
+                    return
+                }
+            }
+        }
         val wait = AirLinkRelease.remaining(address, SystemClock.elapsedRealtime())
         if (wait > 0) {
             val capturedAddress = address
@@ -661,7 +690,7 @@ internal class FitbitAirClient(
             deferredStart.defer(operation, wait, result) {
                 deferredStartAddress = null
                 withBluetoothPermission(result) {
-                    startOperation(result, operation, capturedAddress, requireBonded = requireBonded, expiresAt = expiresAt)
+                    startOperation(result, operation, capturedAddress, requireBonded = requireBonded, expiresAt = expiresAt, forceBattery = forceBattery)
                 }
             }
             return
@@ -669,7 +698,7 @@ internal class FitbitAirClient(
         val device = resolveOperationDevice(
             requireBonded = requireBonded,
             deviceId = deviceId,
-            findBonded = { findBondedAir(it) },
+            findBonded = { bonded },
             remoteDevice = { id ->
                 val manager = appContext.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
                 manager.adapter?.getRemoteDevice(id)
@@ -1709,9 +1738,7 @@ internal class FitbitAirClient(
             coap.responseFor(request).flatMap { response ->
                 if (response.responseCode.responseClass.toInt() != 2) {
                     val code = response.responseCode
-                    if (code.responseClass.toInt() == 4 && code.detail.toInt() in setOf(1, 3)) {
-                        Single.error(AirBatteryRead.AccessDenied())
-                    } else Single.error(AirBatteryRead.Rejected())
+                    Single.error(AirBatteryRead.rejection(code.responseClass.toInt(), code.detail.toInt()))
                 } else response.body.asData().map { bytes -> AirBatteryRead.parse(bytes) }
             }
         }
@@ -1978,6 +2005,7 @@ internal class FitbitAirClient(
             .body(body).build()
         return coap.responseFor(request).timeout(3, TimeUnit.SECONDS).map { response ->
             if (response.responseCode.responseClass.toInt() != 2) throw AirCommandFailure.Answered("Air rejected haptic setting change.")
+            operationTiming?.mark(AirCommandTiming.Stage.ACK)
             true
         }
     }
@@ -2107,6 +2135,11 @@ internal class FitbitAirClient(
         }
         val reply = pendingResult ?: return
         if (handoff != null) return
+        when (activeOperation) {
+            Operation.ReadDeviceInfo -> capabilities.recordFirmware(value["firmware"] as? String)
+            Operation.ReadBattery -> capabilities.recordBattery()
+            else -> Unit
+        }
         activeOperation = null
         handOffTrackerChannel {
             pendingResult = null
@@ -2127,6 +2160,7 @@ internal class FitbitAirClient(
             completeHandoff(pending, "link_lost")
             return
         }
+        if (activeOperation == Operation.ReadBattery) capabilities.recordBattery(code)
         if (activeOperation == Operation.CaptureSecureEvents) {
             secureEvents?.success((secureCapture?.summary() ?: mapOf("observationMillis" to 0L)) + mapOf(
                 "kind" to "interrupted", "errorCode" to code,

@@ -47,8 +47,13 @@ class FitbitAirDeviceTest {
     }
 
     @Test fun batteryOverTheSecureChannel() {
-        val battery = await<AirBattery> { air, cb -> air.readBattery(cb) }.getOrThrow()
-        assertTrue(battery.percent in 0..100)
+        val info = await<AirDeviceInfo> { air, cb -> air.readDeviceInfo(cb) }.getOrThrow()
+        val result = await<AirBattery> { air, cb -> air.readBattery(true, cb) }
+        if (FitbitAir.capabilitiesFor(info.firmware).battery == AirSupport.RESTRICTED) {
+            assertEquals("BATTERY_ACCESS_DENIED", (result.exceptionOrNull() as? FitbitAirException)?.code)
+        } else {
+            assertTrue(result.getOrThrow().percent in 0..100)
+        }
     }
 
     @Test fun deviceInfoListsTheAirServices() {

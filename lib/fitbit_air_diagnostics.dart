@@ -45,6 +45,18 @@ class FitbitAirDiagnostics {
       await _methods.invokeMapMethod<String, Object?>('transportDiagnostics') ??
       <String, Object?>{};
 
+  /// Recent commands across clients in this process, oldest first.
+  /// No Bluetooth connection or permission is needed.
+  static Future<List<AirCommandMetrics>> readCommandMetrics() async {
+    final history = (await readTransportDiagnostics())['cleanupHistory'];
+    if (history is! List) return const [];
+    return [
+      for (final row in history.whereType<Map>())
+        if (row['operation'] is String && row['steps'] is Map)
+          AirCommandMetrics._(row['operation'] as String, row['steps'] as Map),
+    ];
+  }
+
   /// How often the warm link needed recovery in this process; see
   /// [FitbitAir.keepLinkWarm]. Does not connect.
   static Future<AirLinkHealth> readLinkHealth() async =>
@@ -361,4 +373,35 @@ class AirLinkHealth {
 
   int get totalRecoveries =>
       silentFallbacks + rebuilds.values.fold(0, (sum, n) => sum + n);
+}
+
+/// Native transport timings in milliseconds. Queueing before transport is excluded.
+/// Acknowledgement means the Air accepted a write. Handoff does not prove a sync.
+class AirCommandMetrics {
+  AirCommandMetrics._(this.operation, Map<dynamic, dynamic> steps)
+    : transportMs = _ms(steps['transportEndMs']),
+      handshakeMs = _elapsed(
+        steps['handshakeStartMs'],
+        steps['sessionReadyMs'],
+      ),
+      handshakeRetries = _ms(steps['handshakeRetries']) ?? 0,
+      firstWriteMs = _ms(steps['firstWriteMs']),
+      firstAckMs = _ms(steps['firstAckMs']),
+      handoffMs = _elapsed(steps['handoffStartMs'], steps['transportEndMs']),
+      handoffOutcome = steps['channelHandoff'] as String?;
+
+  static int? _ms(Object? value) => int.tryParse('$value');
+  static int? _elapsed(Object? from, Object? to) {
+    final start = _ms(from), end = _ms(to);
+    return start == null || end == null || end < start ? null : end - start;
+  }
+
+  final String operation;
+  final int? transportMs;
+  final int? handshakeMs;
+  final int handshakeRetries;
+  final int? firstWriteMs;
+  final int? firstAckMs;
+  final int? handoffMs;
+  final String? handoffOutcome;
 }

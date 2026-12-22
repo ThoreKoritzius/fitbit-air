@@ -62,8 +62,20 @@ class FitbitAir @JvmOverloads constructor(
         client.readDeviceInfo(map(callback, AirParse::deviceInfo))
     }
 
-    fun readBattery(callback: (Result<AirBattery>) -> Unit) = onMain {
-        client.readBattery(map(callback, AirParse::battery))
+    fun readBattery(callback: (Result<AirBattery>) -> Unit) = readBattery(false, callback)
+
+    /** Force bypasses a cached restriction for one explicit, authorized read. */
+    fun readBattery(force: Boolean, callback: (Result<AirBattery>) -> Unit) = onMain {
+        client.readBattery(map(callback, AirParse::battery), force)
+    }
+
+    /** Returns the selected device’s profile without starting a BLE session. */
+    fun currentCapabilities(callback: (Result<AirCapabilities>) -> Unit) = onMain {
+        client.currentCapabilities(map(callback) { values ->
+            AirCapabilities.forFirmware(values["firmware"] as? String).copy(
+                battery = AirSupport.valueOf((values["battery"] as String).uppercase())
+            )
+        })
     }
 
     /** The Air's signal strength (RSSI, dBm). */
@@ -174,6 +186,11 @@ class FitbitAir @JvmOverloads constructor(
     /** Recent transport cleanups and link recoveries, for bug reports. Contains no identifiers. */
     fun transportDiagnostics(): Map<String, Any> = client.transportDiagnostics()
 
+    /** Recent commands across clients in this process, oldest first. */
+    fun commandMetrics(): List<AirCommandMetrics> =
+        (transportDiagnostics()["cleanupHistory"] as? List<*>).orEmpty()
+            .filterIsInstance<Map<*, *>>().mapNotNull { AirCommandMetrics.parse(it) }
+
     // Streams: one listener per stream; a new watch replaces the previous one.
 
     /** Heart-rate measurements until cancelled. The stream ends after [onError]. */
@@ -247,9 +264,12 @@ class FitbitAir @JvmOverloads constructor(
         fun hasPermissions(context: Context, needsScan: Boolean = false): Boolean =
             FitbitAirClient.hasPermissions(context, needsScan)
 
-        /** Firmware versions this library was tested with. */
+        /** Tested firmware. Check [capabilitiesFor] for individual features. */
         @JvmField
-        val testedFirmware: Set<String> = setOf("67.20001.253.2")
+        val testedFirmware: Set<String> = setOf("67.20001.253.2", "67.20001.254.14")
+
+        @JvmStatic
+        fun capabilitiesFor(firmware: String?) = AirCapabilities.forFirmware(firmware)
 
     }
 

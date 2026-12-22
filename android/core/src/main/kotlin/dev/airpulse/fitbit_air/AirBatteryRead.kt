@@ -9,7 +9,16 @@ import java.util.concurrent.TimeoutException
 /** Secure, read-only battery GET. Never resend haptics or retry an explicit rejection. */
 internal object AirBatteryRead {
     class AccessDenied : Exception()
+    class Unsupported : Exception()
     class Rejected : Exception()
+
+    fun rejection(responseClass: Int, detail: Int): Exception = when {
+        responseClass != 4 -> Rejected()
+        detail == 1 || detail == 3 -> AccessDenied()
+        detail == 4 || detail == 5 -> Unsupported()
+        else -> Rejected()
+    }
+
     private class InvalidPayload : Exception()
 
     fun request(
@@ -22,6 +31,7 @@ internal object AirBatteryRead {
     fun code(error: Throwable): String = when (error) {
         is TimeoutException -> "BATTERY_TIMEOUT"
         is AccessDenied -> "BATTERY_ACCESS_DENIED"
+        is Unsupported -> "BATTERY_UNSUPPORTED"
         is Rejected -> "BATTERY_REJECTED"
         is InvalidPayload -> "BATTERY_FORMAT"
         else -> "BATTERY_READ_FAILED"

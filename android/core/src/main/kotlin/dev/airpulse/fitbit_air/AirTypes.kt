@@ -33,7 +33,7 @@ enum class AirFailureKind {
             "AIR_NOT_FOUND", "BLUETOOTH_OFF", "BLUETOOTH_PERMISSION", "NO_ACTIVITY", "HEART_RATE_UNAVAILABLE" -> SETUP
             "NATIVE_UNAVAILABLE", "GOLDENGATE", "GOLDENGATE_TX", "DTLS", "TRACKER_CHANNEL", "CHANNEL_UNAVAILABLE",
             "HAPTIC_READ_FAILED", "HAPTIC_WRITE_FAILED", "HAPTIC_TAP_FAILED", "RING_FAILED", "HAPTIC_PULSE_FAILED",
-            "HAPTIC_FAILED", "BATTERY_READ_FAILED", "BATTERY_ACCESS_DENIED", "BATTERY_REJECTED", "BATTERY_FORMAT", "HEART_RATE_FORMAT" -> COMPATIBILITY
+            "HAPTIC_FAILED", "BATTERY_READ_FAILED", "BATTERY_ACCESS_DENIED", "BATTERY_UNSUPPORTED", "BATTERY_REJECTED", "BATTERY_FORMAT", "HEART_RATE_FORMAT" -> COMPATIBILITY
             else -> UNKNOWN
         }
     }
@@ -43,6 +43,7 @@ enum class AirFailureKind {
 class FitbitAirException(val code: String, message: String) : Exception(message) {
     /** What this error means for the user; see [AirFailureKind]. */
     val kind: AirFailureKind get() = AirFailureKind.of(code)
+    val batteryAccessDenied: Boolean get() = code == "BATTERY_ACCESS_DENIED"
 
     override fun toString(): String = "FitbitAirException($code): $message"
 }

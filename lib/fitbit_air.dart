@@ -12,7 +12,17 @@ class FitbitAir {
   /// Air firmware versions this package version was verified with. Other
   /// versions may work; show users that they are untested, and suggest an
   /// update if commands keep failing with [AirFailureKind.compatibility].
-  static const testedFirmware = {'67.20001.253.2'};
+  /// Check [capabilitiesFor] for individual features on these versions.
+  static const testedFirmware = {'67.20001.253.2', '67.20001.254.14'};
+
+  /// Offline evidence only. Unknown versions are eligible for normal requests.
+  static AirCapabilities capabilitiesFor(String? firmware) =>
+      AirCapabilities.forFirmware(firmware);
+
+  /// Returns evidence for the selected bonded device without a BLE session.
+  /// Read device info after firmware changes. May require Bluetooth permission.
+  static Future<AirCapabilities> currentCapabilities() async =>
+      AirCapabilities.fromMap(await _invokeMap('currentCapabilities'));
 
   /// Adds the licenses of the bundled native transport (Golden Gate, Mbed TLS
   /// and lwIP) to Flutter's license page. Their terms require apps that ship
@@ -144,8 +154,12 @@ class FitbitAir {
   ///
   /// Opens a short secure session (about 3 s), which waits while Google Health
   /// is syncing and hands the channel back afterward. Avoid polling it often.
-  static Future<AirBattery> readBattery() async =>
-      AirBattery.fromMap(await _invokeMap('readBattery'));
+  /// Known restrictions throw BATTERY_ACCESS_DENIED without opening a session.
+  /// Set [force] for a deliberate recheck. This cannot override device policy.
+  static Future<AirBattery> readBattery({bool force = false}) async =>
+      AirBattery.fromMap(
+        await _invokeMap('readBattery', force ? {'force': true} : null),
+      );
 
   static void Function(Object) _streamError(String fallback) => (Object error) {
     if (error is PlatformException) {
@@ -757,6 +771,7 @@ enum AirFailureKind {
     'HAPTIC_PULSE_FAILED' ||
     'HAPTIC_FAILED' ||
     'BATTERY_ACCESS_DENIED' ||
+    'BATTERY_UNSUPPORTED' ||
     'BATTERY_REJECTED' ||
     'BATTERY_FORMAT' ||
     'BATTERY_READ_FAILED' ||
@@ -774,6 +789,9 @@ class FitbitAirException implements Exception {
 
   /// What this error means for the user; see [AirFailureKind].
   AirFailureKind get kind => AirFailureKind.of(code);
+
+  /// A feature-specific restriction. Other commands can still work.
+  bool get batteryAccessDenied => code == 'BATTERY_ACCESS_DENIED';
 
   @override
   String toString() => 'FitbitAirException($code): $message';
@@ -805,4 +823,56 @@ class AirFinderReading {
   double? get strength => smoothedRssi == null
       ? null
       : ((smoothedRssi! + 100) / 60).clamp(0.0, 1.0);
+}
+
+/// Evidence about one feature. Unknown does not prevent an attempt.
+enum AirSupport { supported, restricted, unsupported, unknown }
+
+/// Firmware evidence, optionally updated by a device-specific battery result.
+@immutable
+class AirCapabilities {
+  const AirCapabilities._(
+    this.firmware,
+    this.battery,
+    this.haptics,
+    this.signal,
+    this.deviceInfo,
+  );
+
+  /// Static lookup that never contacts the tracker.
+  factory AirCapabilities.forFirmware(String? firmware) {
+    final known = FitbitAir.testedFirmware.contains(firmware)
+        ? AirSupport.supported
+        : AirSupport.unknown;
+    return AirCapabilities._(
+      firmware,
+      firmware == '67.20001.254.14' ? AirSupport.restricted : known,
+      known,
+      known,
+      known,
+    );
+  }
+
+  /// Parse the same feature names as the native client.
+  factory AirCapabilities.fromMap(Map<String, Object?> map) {
+    AirSupport feature(String key) => switch (map[key]) {
+      'supported' => AirSupport.supported,
+      'restricted' => AirSupport.restricted,
+      'unsupported' => AirSupport.unsupported,
+      _ => AirSupport.unknown,
+    };
+    return AirCapabilities._(
+      map['firmware'] as String?,
+      feature('battery'),
+      feature('haptics'),
+      feature('signal'),
+      feature('deviceInfo'),
+    );
+  }
+
+  final String? firmware;
+  final AirSupport battery;
+  final AirSupport haptics;
+  final AirSupport signal;
+  final AirSupport deviceInfo;
 }

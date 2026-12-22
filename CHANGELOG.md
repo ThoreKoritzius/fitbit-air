@@ -1,3 +1,19 @@
+## 0.5.0 (fitbit_air SDK)
+
+This entry covers the Flutter plugin and Android core since SDK 0.4.0.
+Air Relay has a separate version history below and remains at 0.6.1.
+
+- Check per-feature firmware support with `FitbitAir.capabilitiesFor` and
+  `currentCapabilities`. Battery reads distinguish restricted access, missing
+  resources and temporary failures. Unknown firmware can still be tried.
+- Share the connection recovery, serialized teardown, Google Health handoff
+  and late CoAP callback fixes used by Air Relay. Skip expired haptic writes.
+- Select a paired device, send one to four taps at the current strength,
+  and inspect handshake retries, write acknowledgements and handoff timing.
+- Use the shared Android core from Kotlin with callbacks, coroutines or Flow.
+- Requires Flutter 3.44+, Dart 3.12+ and Java 17. Built-in Kotlin on AGP 9
+  requires Flutter 3.47+. Android minimum remains API 24.
+
 ## 0.6.1
 
 Air Relay only; the `fitbit_air` package is not republished.

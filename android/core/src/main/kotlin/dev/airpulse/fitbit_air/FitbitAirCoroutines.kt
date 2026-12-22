@@ -24,6 +24,10 @@ suspend fun FitbitAir.awaitReadDeviceInfo(): AirDeviceInfo = awaitResult(::readD
 
 suspend fun FitbitAir.awaitReadBattery(): AirBattery = awaitResult(::readBattery)
 
+suspend fun FitbitAir.awaitReadBattery(force: Boolean): AirBattery = awaitResult { readBattery(force, it) }
+
+suspend fun FitbitAir.awaitCurrentCapabilities(): AirCapabilities = awaitResult(::currentCapabilities)
+
 suspend fun FitbitAir.awaitReadSignalStrength(): Int = awaitResult(::readSignalStrength)
 
 suspend fun FitbitAir.awaitReadHeartRate(deviceId: String? = null): AirHeartRate =

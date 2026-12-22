@@ -17,8 +17,8 @@ same Android phone in the installed Google Health app.
 > This is independent reverse-engineering research, not an official Google or
 > Fitbit SDK. It relies on private, version-sensitive device protocols and on a
 > compatible, authentic Google Health installation. Android arm64 is the only
-> configuration tested so far (Pixel 7 Pro, and Samsung Galaxy A54 in a user
-> report). Taps on the Air are not reported to the phone.
+> configuration tested so far (Pixel 7 Pro, Galaxy S24 Ultra and Galaxy A54
+> in a user report). Taps on the Air are not reported to the phone.
 
 ## Air Relay
 
@@ -68,7 +68,7 @@ Or add it to `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  fitbit_air: ^0.4.0
+  fitbit_air: ^0.5.0
 ```
 
 To try unreleased changes, depend on the Git repository instead:
@@ -80,7 +80,10 @@ dependencies:
       url: https://github.com/ThoreKoritzius/fitbit-air.git
 ```
 
-**Requirements:** an Android phone (arm64 tested) with the Fitbit Air paired in
+**Requirements:** Flutter 3.44 or later, Dart 3.12 or later and Java 17.
+Use Flutter 3.47 or later for AGP 9 built-in Kotlin. The plugin also builds
+in an AGP 8.11.1 host with Kotlin 2.2.20. Use an Android phone (API 24+)
+with the Fitbit Air paired in
 the Google Health app. The plugin declares the Bluetooth permissions; on
 Android 12+ the user is asked for Nearby devices access on first use.
 
@@ -199,8 +202,23 @@ FitbitAir.watchHeartRate().listen((sample) {
 ### Battery, connection and proximity
 
 ```dart
-final battery = await FitbitAir.readBattery();
-print('${battery.percent} %');
+// Once after pairing, a target change or a firmware update.
+final info = await FitbitAir.readDeviceInfo();
+final profile = FitbitAir.capabilitiesFor(info.firmware); // offline lookup
+final current = await FitbitAir.currentCapabilities(); // includes recent results
+if (current.battery == AirSupport.supported ||
+    current.battery == AirSupport.unknown) {
+  try {
+    final battery = await FitbitAir.readBattery();
+    print('${battery.percent} %');
+  } on FitbitAirException catch (error) {
+    if (!error.batteryAccessDenied && error.code != 'BATTERY_UNSUPPORTED') {
+      rethrow; // Handle temporary or setup failures separately.
+    }
+    // Hide the percentage and suggest Google Health.
+  }
+}
+print('Haptics: ${profile.haptics.name}');
 
 // Passive: no connection of our own, safe to keep running.
 FitbitAir.watchConnection().listen((event) {
@@ -215,6 +233,22 @@ final rssi = await FitbitAir.readSignalStrength(); // e.g. -67 dBm
 On firmware `67.20001.254.14` the Air returned CoAP 4.01 Unauthorized for
 the battery request. The app directs you to Google Health. The SDK reports
 `BATTERY_ACCESS_DENIED` on 4.01 or 4.03. Vibration alerts are independent.
+A missing resource or unsupported read (4.04 or 4.05) returns
+`BATTERY_UNSUPPORTED`. Other failures, including timeouts, do not disable reads.
+
+| Firmware | Direct battery | Haptics, signal and device info |
+|---|---|---|
+| 67.20001.253.2 | Supported | Supported |
+| 67.20001.254.14 | Restricted on the tested device | Supported |
+| Other or unknown | Try on demand | Try on demand |
+
+The SDK learns firmware from `readDeviceInfo()`. It does not open a second
+connection just to discover firmware. Each client remembers firmware for one
+hour and explicit battery outcomes for 15 minutes in memory. A target change
+clears both. A different firmware reading clears the previous battery outcome.
+Re-read the firmware after an update. A known restriction saves a secure
+session. Use `readBattery(force: true)` only to deliberately recheck access.
+This still respects the tracker's policy. No cloud API or sign-in is involved.
 
 `readBattery()` opens a short secure session (a few seconds) that waits while
 Google Health is syncing, so read it on demand rather than polling frequently.
@@ -286,8 +320,9 @@ if (firmware != null && !FitbitAir.testedFirmware.contains(firmware)) {
 }
 ```
 
-The Google Health app no longer matters for compatibility: the plugin ships
-its own transport and loads no code from it.
+A tested firmware can have restricted features. Check `capabilitiesFor` for
+each feature and keep other operations available when a battery read fails.
+Google Health pairs and syncs the Air. The plugin ships its own transport.
 
 ### Vibrate on notifications
 
@@ -317,7 +352,7 @@ to your app; see [background integration](doc/background.md). The example app
 implements a complete notification relay.
 
 While your app expects to send commands, keep a listen-only link open so each
-command starts about twice as fast:
+command can reuse the connection when available:
 
 ```dart
 await FitbitAir.keepLinkWarm(true);  // e.g. when your relay starts
@@ -332,11 +367,30 @@ open a fresh connection. After a fresh connection closes, idle joins wait up
 to ten seconds for the Bluetooth link to settle. Alerts skip this idle wait.
 `FitbitAirDiagnostics.readLinkHealth()` reports how often that happened.
 
+### Diagnose latency
+
+Import `package:fitbit_air/fitbit_air_diagnostics.dart`. The process holds the
+last 16 cleanup records across clients. These contain no device identifiers
+or payloads. Queue time before a native operation starts is excluded.
+
+```dart
+for (final m in await FitbitAirDiagnostics.readCommandMetrics()) {
+  print('${m.operation} took ${m.transportMs} ms '
+      '(handshake ${m.handshakeMs} ms, retries ${m.handshakeRetries}, '
+      'first write ${m.firstWriteMs} ms, first acknowledgement ${m.firstAckMs} ms, '
+      'handoff ${m.handoffOutcome} in ${m.handoffMs} ms)');
+}
+```
+
+Missing stages are null. Handshake time includes retries. Dispatcher attempts
+are separate. Acknowledgement confirms an accepted write. A handoff reset
+is a transport event. Check Google Health itself for the sync result.
+
 ## Current scope
 
 | Capability | Status |
 |---|---|
-| Tested phones | Pixel 7 Pro (Android 17), throughout. Samsung Galaxy A54 (Exynos, Android 17, Air firmware 67.20001.253.2): `tap()` and a headless notification relay, user report ([#27](https://github.com/ThoreKoritzius/fitbit-air/issues/27)) |
+| Tested phones | Pixel 7 Pro (Android 17). Galaxy S24 Ultra (Android 17, 67.20001.254.14) with the standalone Flutter SDK. Samsung Galaxy A54 (Exynos, Android 17, Air firmware 67.20001.253.2): `tap()` and a headless notification relay, user report ([#27](https://github.com/ThoreKoritzius/fitbit-air/issues/27)) |
 | Detect an Android-bonded Fitbit Air | Implemented |
 | Trigger a short Air haptic | Physically verified from this package on Pixel 7 Pro (2026-10-14) |
 | Exactly one pulse | `tap()` keeps the wearer's strength; felt as one pulse in every trial on Pixel 7 Pro / firmware 67.20001.253.2. `pulse()` (alternating strength) remains |

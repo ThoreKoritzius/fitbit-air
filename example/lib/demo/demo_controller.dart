@@ -132,11 +132,11 @@ class DemoController extends ChangeNotifier {
   static const batteryResumeFreshness = Duration(minutes: 15);
   DateTime? _batteryResumedAt;
 
-  static const restrictedFirmware = '67.20001.254.14';
   String? _deniedFirmware;
   bool get _standardOnly =>
       firmware != null &&
-      (firmware == restrictedFirmware || firmware == _deniedFirmware);
+      (FitbitAir.capabilitiesFor(firmware).battery == AirSupport.restricted ||
+          firmware == _deniedFirmware);
   bool get batteryUnavailable =>
       battery == null &&
       (_standardOnly || batteryErrorCode == 'BATTERY_ACCESS_DENIED');
@@ -401,7 +401,7 @@ class DemoController extends ChangeNotifier {
   static String batteryFailureMessage(String code) => switch (code) {
     'BATTERY_ACCESS_DENIED' =>
       'This firmware doesn’t share battery level with Air Relay. Check Google Health for the latest reading.',
-    'BATTERY_REJECTED' =>
+    'BATTERY_UNSUPPORTED' || 'BATTERY_REJECTED' =>
       'Your Air declined the battery request. Check for an Air Relay update.',
     'BATTERY_FORMAT' =>
       'Air Relay couldn’t read the battery data your Air returned. Check for an Air Relay update.',
