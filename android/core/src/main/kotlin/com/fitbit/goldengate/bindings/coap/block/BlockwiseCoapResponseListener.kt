@@ -65,8 +65,9 @@ internal class BlockwiseCoapResponseListener(
         // transmit the error to progressObserver
         request.progressObserver.onError(exception)
         if (!started) {
-            // if first callback is error we emit error on response stream
-            responseEmitter.onError(exception)
+            // if first callback is error we emit error on response stream;
+            // tryOnError because a disposed request must not crash the loop thread
+            responseEmitter.tryOnError(exception)
         } else {
             /*
              * If we get error callback after receiving first block, we emit error on response body
@@ -94,7 +95,7 @@ internal class BlockwiseCoapResponseListener(
 
             if (exception != null) {
                 request.progressObserver.onError(exception)
-                responseEmitter.onError(exception)
+                responseEmitter.tryOnError(exception)
             } else {
                 // emit response completion
                 val blockwiseResponse = createIncomingResponse(message)

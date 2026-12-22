@@ -7,6 +7,7 @@ import android.os.SystemClock
 import com.fitbit.goldengate.bindings.coap.data.Data
 import com.fitbit.goldengate.bindings.coap.data.IncomingBody
 import com.fitbit.goldengate.bindings.coap.data.IncomingRequest
+import com.fitbit.goldengate.bindings.coap.data.IgnoringProgressObserver
 import com.fitbit.goldengate.bindings.coap.data.Method
 import com.fitbit.goldengate.bindings.coap.data.Options
 import com.fitbit.goldengate.bindings.coap.data.OutgoingResponse
@@ -14,7 +15,6 @@ import com.fitbit.goldengate.bindings.coap.data.OutgoingResponseBuilder
 import com.fitbit.goldengate.bindings.coap.data.RawRequestMessage
 import io.reactivex.Observer
 import io.reactivex.Single
-import io.reactivex.internal.util.EmptyComponent
 import timber.log.Timber
 import java.util.concurrent.TimeUnit
 
@@ -42,7 +42,7 @@ internal class ResourceHandlerInvoker(
                 }
             override val progressObserver: Observer<Int>
                 // TODO for now progress is supported only for Outgoing Requests
-                get() = EmptyComponent.asObserver()
+                get() = IgnoringProgressObserver
         }
 
         val responseSingle = when (request.method) {

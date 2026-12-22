@@ -12,12 +12,23 @@ class RelayCoalescerTest {
         c.onFinished(100)
         assertTrue(c.startPreview())
         assertEquals(Decision.Merged(null), c.onAlert("real", 200))
-        assertEquals(15300L, c.onFinished(300))
+        assertEquals(12300L, c.onFinished(300))
         assertFalse(c.startPreview())
         assertEquals(listOf("real"), c.takeFollowUp())
         assertFalse(c.startPreview())
         c.onFinished(16000)
-        assertEquals(Decision.Merged(31000), c.onAlert("next", 17000))
+        assertEquals(Decision.Merged(28000), c.onAlert("next", 17000))
+    }
+
+    @Test fun defaultCooldownStartsAtHandoffAndEndsAtTwelveSeconds() {
+        fun afterHandoff(arrival: Long): Decision {
+            val queue = RelayCoalescer()
+            queue.onAlert("first", 0)
+            queue.onFinished(3_500)
+            return queue.onAlert("second", arrival)
+        }
+        assertEquals(Decision.Merged(15_500), afterHandoff(15_499))
+        assertEquals(Decision.DispatchNow, afterHandoff(15_500))
     }
 
     @Test fun firstAlertDispatchesImmediately() {
