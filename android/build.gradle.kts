@@ -23,7 +23,6 @@ allprojects {
 
 plugins {
     id("com.android.library")
-    id("kotlin-android")
 }
 
 android {
@@ -41,7 +40,7 @@ android {
     // (see core/README.md); the plugin compiles it together with its adapter.
     sourceSets {
         getByName("main") {
-            java.srcDirs("src/main/kotlin", "core/src/main/kotlin")
+            kotlin.srcDir("core/src/main/kotlin")
             jniLibs.srcDirs("core/src/main/jniLibs")
             manifest.srcFile("core/src/main/AndroidManifest.xml")
         }

@@ -87,7 +87,8 @@ class FitbitAirPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHa
             "isAirConnected" -> withPermission(reply) { client.isAirConnected(reply) }
             "vibrate" -> withPermission(reply) { client.vibrate(reply, expiry()) }
             "getHapticIntensity" -> withPermission(reply) { client.getHapticIntensity(reply) }
-            "readBattery" -> withPermission(reply) { client.readBattery(reply) }
+            "readBattery" -> withPermission(reply) { client.readBattery(reply, call.argument<Boolean>("force") == true) }
+            "currentCapabilities" -> withPermission(reply) { client.currentCapabilities(reply) }
             "readSignalStrength" -> withPermission(reply) { client.readSignalStrength(reply) }
             "probeBatteryAccess" -> withPermission(reply) { client.probeBatteryAccess(reply) }
             "probeReadOnlyResources" -> withPermission(reply) { client.probeReadOnlyResources(reply) }

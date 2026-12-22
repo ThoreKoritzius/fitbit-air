@@ -6,7 +6,13 @@
 // it as :fitbit_air_core.
 plugins {
     id("com.android.library")
-    id("org.jetbrains.kotlin.android")
+}
+
+// Native AGP 8 consumers (or AGP 9 hosts opting out of built-in Kotlin)
+// still supply the Android Kotlin plugin from their root build.
+if (com.android.Version.ANDROID_GRADLE_PLUGIN_VERSION.substringBefore('.').toInt() < 9 ||
+    providers.gradleProperty("android.builtInKotlin").orNull == "false") {
+    apply(plugin = "org.jetbrains.kotlin.android")
 }
 
 android {
@@ -36,10 +42,8 @@ android {
     }
 }
 
-kotlin {
-    compilerOptions {
-        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
-    }
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+    compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
 }
 
 dependencies {

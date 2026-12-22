@@ -65,14 +65,48 @@ internal class AirCommandTiming(private val clock: () -> Long) {
     private val first = linkedMapOf<Stage, Long>()
     enum class Stage(val label: String) {
         LINK("linkReadyMs"), HANDSHAKE("handshakeStartMs"), SESSION("sessionReadyMs"),
-        POST("firstWriteMs"), HANDOFF("handoffStartMs"), FINISH("transportEndMs")
+        POST("firstWriteMs"), ACK("firstAckMs"), HANDOFF("handoffStartMs"), FINISH("transportEndMs")
     }
 
+    private var handshakes = 0
+
     @Synchronized fun mark(stage: Stage) {
+        if (stage == Stage.HANDSHAKE) handshakes++
         if (stage !in first) first[stage] = clock() - start
     }
 
     @Synchronized fun appendTo(trace: AirCleanupTrace) {
+        if (handshakes > 0) trace.note("handshakeRetries", (handshakes - 1).toString())
         first.forEach { (stage, elapsed) -> trace.note(stage.label, elapsed.toString()) }
+    }
+}
+
+/** Elapsed times since transport start. Missing stages stay null. */
+data class AirCommandMetrics(
+    val operation: String,
+    val transportMs: Long?,
+    val handshakeMs: Long?,
+    val handshakeRetries: Int,
+    val firstWriteMs: Long?,
+    val firstAckMs: Long?,
+    val handoffMs: Long?,
+    val handoffOutcome: String?,
+) {
+    internal companion object {
+        fun parse(row: Map<*, *>): AirCommandMetrics? {
+            val steps = row["steps"] as? Map<*, *> ?: return null
+            fun ms(name: String) = steps[name]?.toString()?.toLongOrNull()
+            fun elapsed(from: String, to: String): Long? {
+                val start = ms(from) ?: return null
+                val end = ms(to) ?: return null
+                return (end - start).takeIf { it >= 0 }
+            }
+            return AirCommandMetrics(
+                row["operation"] as? String ?: return null, ms("transportEndMs"),
+                elapsed("handshakeStartMs", "sessionReadyMs"), ms("handshakeRetries")?.toInt() ?: 0,
+                ms("firstWriteMs"), ms("firstAckMs"), elapsed("handoffStartMs", "transportEndMs"),
+                steps["channelHandoff"] as? String,
+            )
+        }
     }
 }

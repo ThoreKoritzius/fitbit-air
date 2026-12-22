@@ -24,15 +24,10 @@ project(":fitbit_air_core").projectDir = file("path/to/fitbit-air/android/core")
 dependencies { implementation(project(":fitbit_air_core")) }
 ```
 
-The module applies the Kotlin Gradle plugin. With Android Gradle plugin 9 or
-newer, which turns on built-in Kotlin by default, add these to the app's
-`gradle.properties` (as the example app does); without them, Gradle fails
-while applying `org.jetbrains.kotlin.android`:
-
-```properties
-android.builtInKotlin=false
-android.newDsl=false
-```
+The example uses AGP 9.1 with built-in Kotlin. For AGP 8 or when opting out
+of built-in Kotlin, supply the Android Kotlin plugin from your root build
+(`id("org.jetbrains.kotlin.android") version "2.2.20" apply false` on AGP 8.11.1).
+Use JDK 17.
 
 ## Use
 
@@ -78,6 +73,29 @@ air.connectionFlow().collect { event -> /* event.connected */ }
   channel back afterwards.
 - A verified result means the Air accepted and the strength read back as
   expected. It is not proof that the wearer felt it.
+
+## Feature support and diagnostics
+
+```kotlin
+val info = air.awaitReadDeviceInfo()
+val profile = FitbitAir.capabilitiesFor(info.firmware)
+val current = air.awaitCurrentCapabilities()
+if (current.battery == AirSupport.SUPPORTED || current.battery == AirSupport.UNKNOWN) {
+    try {
+        val battery = air.awaitReadBattery()
+        println(battery.percent)
+    } catch (error: FitbitAirException) {
+        if (!error.batteryAccessDenied && error.code != "BATTERY_UNSUPPORTED") throw error
+    }
+}
+val recent = air.commandMetrics()
+```
+
+The callback forms are `currentCapabilities` and `readBattery`. The latter
+accepts an optional leading `force` parameter for an explicit recheck.
+See the [firmware table and cache rules](../../README.md#battery-connection-and-proximity)
+and [transport timings](../../README.md#diagnose-latency). Battery access is
+independent of haptics. Unknown versions can still be tried.
 
 ## Notifications: the dispatcher
 
