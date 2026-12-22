@@ -465,6 +465,13 @@ has Home, Rules and Device tabs and a metadata-only activity history; GitHub
 builds add Developer tools and Lab trials with structured exports. See the
 [demo and agent guide](doc/demo.md).
 
+## Standalone SDK test
+
+[Run the standalone Flutter check](tool/standalone/README.md) against this checkout
+or an exact pub.dev release. CI builds a fresh consumer and exercises the Android
+plugin on an emulator. A separate paired-phone run checks Bluetooth, battery
+access and handoff, with an optional vibration.
+
 ## Native compatibility and provenance
 
 The plugin bundles its own Golden Gate transport (`libgg.so` and `libxp.so`),
