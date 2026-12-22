@@ -1,3 +1,5 @@
+import 'dart:ui' show SemanticsAction;
+
 import 'package:fitbit_air_example/demo/app_theme.dart';
 import 'package:fitbit_air_example/demo/demo_controller.dart';
 import 'package:fitbit_air_example/demo/quiet_hours_page.dart';
@@ -51,6 +53,40 @@ void main() {
       previous = label;
     }
   });
+
+  for (final restricted in [true, false]) {
+    testWidgets(
+      'battery details support accessibility taps (restricted: $restricted)',
+      (tester) async {
+        final controller = DemoController()
+          ..initialized = true
+          ..setupCompleted = true
+          ..firmware = restricted ? '67.20001.254.14' : '67.20001.253.2';
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: RelayPanel(
+                controller: controller,
+                perform: (_) {},
+                exportReport: () {},
+              ),
+            ),
+          ),
+        );
+        final tile = find.bySemanticsLabel(RegExp('^Air battery,'));
+        final node = tester.getSemantics(tile);
+        expect(node.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
+        node.owner!.performAction(node.id, SemanticsAction.tap);
+        await tester.pumpAndSettle();
+        expect(find.text('Fitbit Air battery'), findsOneWidget);
+        expect(
+          find.text('Open Google Health'),
+          restricted ? findsOneWidget : findsNothing,
+        );
+      },
+    );
+  }
 
   for (final brightness in Brightness.values) {
     testWidgets('relay controls fit a phone in ${brightness.name} mode', (
