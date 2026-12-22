@@ -9,6 +9,15 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('Bluetooth recovery works without the GitHub-only device controls', () {
+    for (final code in ['PERMISSION_DENIED', 'BLUETOOTH_PERMISSION']) {
+      final hint = DemoController.recoveryHint(code);
+      expect(hint, contains('Nearby devices'));
+      expect(hint, contains('Permissions'));
+      expect(hint, isNot(contains('Check paired Air')));
+    }
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
   const channel = DemoController.channel;
   const device = MethodChannel('fitbit_air');
