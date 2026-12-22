@@ -13,7 +13,12 @@ support 16 KB pages. No internet permission is needed.
 
 ## Add it
 
-Not published as an artifact yet. Include this directory as a Gradle module:
+The [standalone build](../../tool/kotlin/) stages
+`io.github.thorekoritzius:fitbit-air:0.5.0` for local verification. This
+version is pending publication on Maven Central. Use only one copy of the
+SDK in an app. The Flutter plugin already includes it.
+
+To build from source, include this directory as a Gradle module:
 
 ```kotlin
 // settings.gradle.kts

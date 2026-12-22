@@ -91,8 +91,8 @@ Android 12+ the user is asked for Nearby devices access on first use.
 
 The Air logic lives in [`android/core`](android/core/), a plain Android library
 without Flutter, with the same operations, results and error codes as the Dart
-package; the Flutter plugin is a thin adapter over it. It is not published as
-an artifact yet, so include it as a Gradle module:
+package; the Flutter plugin is a thin adapter over it. The [Maven Central candidate](tool/kotlin/)
+is staged locally for testing only. Until publication, include the source module:
 
 ```kotlin
 // settings.gradle.kts
