@@ -301,17 +301,34 @@ class _QuietDay extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 6),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                for (final hour in const [0, 6, 12, 18, 24])
-                  Text(
-                    formatMinute(context, (hour % 24) * 60),
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: colors.onSurfaceVariant,
+            // Each label sits under its hour and gets a fifth of the width
+            // less a gap, shrinking to fit, so large text can't run labels
+            // together.
+            LayoutBuilder(
+              builder: (context, constraints) => Stack(
+                children: [
+                  for (final hour in const [0, 6, 12, 18, 24])
+                    Align(
+                      alignment: Alignment(hour / 12 - 1, 0),
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: constraints.maxWidth / 5 - 6,
+                        ),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            formatMinute(context, (hour % 24) * 60),
+                            key: ValueKey('quiet-day-label-$hour'),
+                            maxLines: 1,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ],
         ),

@@ -26,6 +26,9 @@ jobs:
       - run: flutter test
       - run: flutter test
         working-directory: example
+      # The Play build's own checks are skipped without its flag.
+      - run: flutter test test/calendar_relay_test.dart --dart-define=AIR_RELAY_STORE=true
+        working-directory: example
       - run: flutter build apk --release
         working-directory: example
       - run: ./gradlew :app:testReleaseUnitTest :fitbit_air_core:testDebugUnitTest :fitbit_air_core:assembleDebugAndroidTest --console=plain

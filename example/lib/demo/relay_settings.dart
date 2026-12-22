@@ -5,7 +5,7 @@ enum VibrationPreset {
   // The Air only pulses when its strength changes, so it keeps this one.
   low('low', 'One pulse · Low', 'Your Air stays on low afterwards'),
   high('high', 'One pulse · High', 'Your Air stays on high afterwards'),
-  doublePulse('double', 'Two pulses', 'Sets your own strength back'),
+  doublePulse('double', 'Two pulses', 'At your Air’s current strength'),
   triple('triple', 'Three pulses', 'At your Air’s current strength'),
   quadruple('quadruple', 'Four pulses', 'At your Air’s current strength'),
   mute('mute', 'Silent', 'No vibration');

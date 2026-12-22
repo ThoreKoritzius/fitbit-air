@@ -21,6 +21,17 @@ Air Relay only; the `fitbit_air` package is not republished.
 - Firmware 67.20001.254.14 still supports vibration alerts on the tested Air,
   but denies the battery read. Air Relay now points to Google Health and clears
   outdated readings when the firmware changes. No account or network access added.
+  Home and Device now say the battery is *Not shared* and that a tap leads to
+  Google Health, instead of a question-mark icon or *Unavailable*.
+- The Google Play build's Device tab keeps Find my Air, Try it and Permissions
+  & setup, and leaves out the raw device controls (strength, heart rate,
+  Bluetooth services). Using them stopped the relay until it was turned back on,
+  and *Set low* or *Set high* changed the Air's strength for good. The GitHub
+  APK keeps them.
+- **Fixed: Quiet hours with large text.** The hour labels under the day
+  overview ran together and overflowed on narrow phones.
+- Two pulses is described like three and four pulses: at your Air's current
+  strength.
 
 - **Reconnecting after Bluetooth restarts.** The idle relay waits for an
   established link so Google Health can reconnect first. Alerts can still

@@ -12,7 +12,8 @@ notification filtering and Android lifecycle management are not package APIs.
   stays quiet* (quiet hours, screen-off only). Apps, Chats, Keywords and Message
   tone each open their own page. Edits apply to new alerts while on.
 - **Device:** pairing, device controls/information, heart rate and historical
-  wrist observation. **Developer tools** opens Lab.
+  wrist observation. **Developer tools** opens Lab. The Play build keeps only
+  the device overview, Find my Air, Try it and Permissions & setup.
 - **Lab:** existing monitors, probes, headless tests, timed wrist/alarm trials,
   manual markers and structured results. Android Back returns to Device.
 
