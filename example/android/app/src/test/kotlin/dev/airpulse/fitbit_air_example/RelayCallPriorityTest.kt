@@ -13,10 +13,10 @@ class RelayCallPriorityTest {
         assertEquals(Decision.DispatchNow, queue.onAlert("call", 2_000, call = true))
         assertFalse(queue.startPreview())
         assertNull(queue.onFinished(5_000))
-        assertEquals(Decision.Merged(20_000), queue.onAlert("message", 6_000))
+        assertEquals(Decision.Merged(17_000), queue.onAlert("message", 6_000))
     }
 
-    @Test fun occupiedTransportHandsOffBeforeStartingCallWithoutAnotherFifteenSeconds() {
+    @Test fun occupiedTransportHandsOffBeforeStartingCallWithoutAnotherCooldown() {
         for (finish in listOf(1_000L, 8_000L, 16_000L, 45_000L)) {
             val q = RelayCoalescer()
             q.onAlert("first", 0)
@@ -31,11 +31,11 @@ class RelayCallPriorityTest {
     @Test fun idleCallReschedulesTimerWithoutTakingQueuedMessages() {
         queue.onAlert("first", 0)
         queue.onFinished(1_000)
-        assertEquals(Decision.Merged(16_000), queue.onAlert("a", 1_200))
+        assertEquals(Decision.Merged(13_000), queue.onAlert("a", 1_200))
         assertEquals(Decision.Merged(1_500), queue.onAlert("call", 1_500, call = true))
         assertEquals(listOf("call"), queue.takeFollowUp())
         assertEquals(Decision.Merged(null), queue.onAlert("b", 1_600))
-        assertEquals(19_000L, queue.onFinished(4_000))
+        assertEquals(16_000L, queue.onFinished(4_000))
         assertEquals(listOf("a", "b"), queue.takeFollowUp())
         assertNull(queue.onFinished(20_000))
     }
@@ -46,7 +46,7 @@ class RelayCallPriorityTest {
         queue.onAlert("message", 50)
         assertEquals(1_000L, queue.onFinished(1_000))
         assertEquals(listOf("call"), queue.takeFollowUp())
-        assertEquals(16_000L, queue.onSkipped(1_050))
+        assertEquals(13_000L, queue.onSkipped(1_050))
         assertEquals(listOf("message"), queue.takeFollowUp())
     }
 
@@ -56,7 +56,7 @@ class RelayCallPriorityTest {
         queue.onAlert("message", 600)
         assertEquals(listOf("call", "message"), queue.cancelFollowUp())
         assertNull(queue.onFinished(1_000))
-        assertEquals(Decision.Merged(16_000), queue.onAlert("new", 1_500))
+        assertEquals(Decision.Merged(13_000), queue.onAlert("new", 1_500))
         assertEquals(listOf("new"), queue.takeFollowUp())
     }
 
@@ -65,7 +65,7 @@ class RelayCallPriorityTest {
         queue.onAlert("removed", 500)
         queue.onFinished(1_000)
         queue.takeFollowUp()
-        assertNull(queue.onSkipped(16_000))
-        assertEquals(Decision.DispatchNow, queue.onAlert("fresh", 16_100))
+        assertNull(queue.onSkipped(13_000))
+        assertEquals(Decision.DispatchNow, queue.onAlert("fresh", 13_100))
     }
 }

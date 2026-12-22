@@ -9,11 +9,11 @@ package dev.airpulse.fitbit_air_example
  * when the cooldown ends. Calls bypass that timer but never overlap a command.
  * Keep queued messages separate so an ended call cannot release them early.
  *
- * Google Health resynchronizes at the handoff; manual syncs started 4–17 s
- * later completed in 5–12 s on a Pixel 7 Pro. The 15 s cooldown lets such a
- * sync finish before the next session competes for the tracker channel.
+ * Give Google Health time to sync after handoff. Manual syncs on a Pixel 7
+ * Pro took 5–12 s. At 8 s, all three follow-ups in Samsung sync trials needed
+ * handshake retries. A sync can still overlap, so keep transport recovery.
  */
-internal class RelayCoalescer(private val cooldownMillis: Long = 15_000) {
+internal class RelayCoalescer(private val cooldownMillis: Long = 12_000) {
     sealed interface Decision {
         /** Dispatch a command for this alert now. */
         data object DispatchNow : Decision

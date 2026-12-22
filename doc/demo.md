@@ -446,7 +446,8 @@ uses the app rule, subject to the selected-chat allowlist. Choosing or forgettin
 chats and capture still requires a stopped relay; app and vibration edits apply
 to new alerts while running. In-flight commands keep their captured preset.
 
-Ordinary alerts retain the 15-second transport cooldown. A follow-up combines
+Ordinary alerts wait 12 seconds after a completed command to give Google Health
+time to sync. The first alert on an idle relay starts immediately. A follow-up combines
 fresh alerts, preferring chat-specific presets over app presets and the newest
 match for equal specificity. It does not send a vibration for each merged
 notification. Muted or restricted-out alerts cannot win a burst. Stop, pause

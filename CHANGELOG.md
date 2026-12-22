@@ -7,6 +7,8 @@ Air Relay only; the `fitbit_air` package is not republished.
 - Fix a crash when the Air reports a connection error after a request has
   timed out or the session has closed. Active requests still report failures.
 
+- Shorten the wait between ordinary notification sessions from 15 to 12
+  seconds. Nearby messages still share one follow-up vibration.
 - Incoming calls skip the notification cooldown. A call arriving during a
   vibration waits for handover and is checked again before ringing.
 - Skip unnecessary waits when an alert expires before dispatch or cannot
