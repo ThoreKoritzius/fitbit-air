@@ -1,0 +1,54 @@
+name: Standalone Flutter SDK
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      source:
+        description: 'checkout, latest or exact pub.dev version (0.5.0 or later)'
+        default: latest
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  consumer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.8'
+          channel: stable
+          cache: true
+      - name: Build a fresh standalone release APK
+        env:
+          SDK_SOURCE: ${{ inputs.source || (github.event_name == 'schedule' && 'latest') || 'checkout' }}
+        run: python3 tool/standalone/check.py --source "$SDK_SOURCE" --build "$RUNNER_TEMP/consumer.apk"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Exercise the release plugin on Android without a tracker
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis_ps16k
+          arch: x86_64
+          ram-size: 4096M
+          disk-size: 2048M
+          script: python3 tool/standalone/check.py --emulator "$RUNNER_TEMP/consumer.apk"
