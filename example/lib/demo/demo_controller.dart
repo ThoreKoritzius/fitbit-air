@@ -1656,7 +1656,7 @@ class DemoController extends ChangeNotifier {
     'SERVICE_STOPPED' =>
       'The relay stopped before reporting a result. Delivery is uncertain; no automatic retry.',
     'PERMISSION_DENIED' || 'BLUETOOTH_PERMISSION' =>
-      'Grant Nearby devices permission using Check paired Air.',
+      'Open Android settings for Air Relay, tap Permissions and allow Nearby devices.',
     'NATIVE_UNAVAILABLE' =>
       'This phone’s processor isn’t supported by Air Relay yet.',
     _ when AirFailureKind.of(code) == AirFailureKind.compatibility =>
