@@ -608,24 +608,44 @@ class _BatteryTile extends StatelessWidget {
     final low = battery != null && battery.percent <= 20;
     final accent = low ? colors.error : colors.primary;
     if (state.batteryUnavailable) {
-      return _Tile(
-        key: const ValueKey('home-battery'),
-        onTap: () => AirStatusStrip.showDetails(context, state),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text('Air battery', style: theme.textTheme.labelLarge),
-            const SizedBox(height: 12),
-            Icon(Icons.battery_unknown_outlined, color: colors.primary),
-            const SizedBox(height: 8),
-            Text(
-              'Google Health',
-              style: theme.textTheme.labelMedium?.copyWith(
-                color: colors.primary,
+      // The firmware keeps the level from Air Relay; the sheet links to
+      // Google Health, which still shows it.
+      return Semantics(
+        button: true,
+        label: 'Air battery, not shared with Air Relay. Opens Google Health.',
+        excludeSemantics: true,
+        child: _Tile(
+          key: const ValueKey('home-battery'),
+          onTap: () => AirStatusStrip.showDetails(context, state),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Air battery',
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
               ),
-            ),
-          ],
+              const SizedBox(height: 12),
+              Text(
+                'Not shared',
+                key: const ValueKey('home-battery-not-shared'),
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Tap for Google Health',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: colors.primary,
+                ),
+              ),
+            ],
+          ),
         ),
       );
     }

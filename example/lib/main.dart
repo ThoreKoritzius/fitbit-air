@@ -1004,6 +1004,12 @@ class _DemoPageState extends State<DemoPage> with WidgetsBindingObserver {
       trailing: const Icon(Icons.chevron_right),
       onTap: () => showRelaySetup(context, _controller),
     ),
+    // Raw device controls: the Play build leaves them out. They stop the relay
+    // (it stays off afterwards) or change the Air's strength for good.
+    if (!kStoreBuild) ..._deviceTools(),
+  ];
+
+  List<Widget> _deviceTools() => [
     const Divider(),
     const Text(
       'Check your band and try vibrations. Heart rate tools need sharing enabled in Google Health.',

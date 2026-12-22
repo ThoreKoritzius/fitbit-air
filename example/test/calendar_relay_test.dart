@@ -989,8 +989,45 @@ void main() {
     await tap(tester, 'nav-device');
     expect(find.byKey(const ValueKey('nav-lab')), findsNothing);
     expect(find.text('Developer tools'), findsNothing);
+    // A tall screen builds the whole lazy list, so absence means not there.
+    tester.view.physicalSize = const Size(800, 4000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpAndSettle();
+    // Raw controls would stop the relay or change the Air's strength for good.
+    for (final id in const [
+      'checkPaired',
+      'preview',
+      'tap',
+      'pulse',
+      'setLow',
+      'setHigh',
+      'readDeviceInfo',
+      'scanHeartRate',
+      'watchHeartRate',
+    ]) {
+      expect(find.byKey(ValueKey('action-$id')), findsNothing, reason: id);
+    }
+    expect(find.byKey(const ValueKey('device-status')), findsNothing);
+    expect(find.byKey(const ValueKey('test-vibration')), findsOneWidget);
+    expect(find.byKey(const ValueKey('review-setup')), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   }, skip: !kStoreBuild);
+
+  testWidgets('the GitHub build keeps the device controls', (tester) async {
+    access = true;
+    running = true;
+    await mount(tester);
+    await tap(tester, 'nav-device');
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('action-checkPaired')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.byKey(const ValueKey('action-checkPaired')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  }, skip: kStoreBuild);
 
   testWidgets('switching to Lab never silently stops the relay', (
     tester,
@@ -1024,7 +1061,7 @@ void main() {
     expect(controller.trials.first['outcome'], 'completed');
     expect(running, isFalse);
     await tester.pumpWidget(const SizedBox());
-  });
+  }, skip: kStoreBuild); // Uses Device tools, which the Play build leaves out.
 
   testWidgets(
     'app editor saves and disables repeating with a five minute default',
@@ -1177,7 +1214,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(calls, contains('pulse'));
     await tester.pumpWidget(const SizedBox());
-  });
+  }, skip: kStoreBuild); // Uses Device tools, which the Play build leaves out.
 
   testWidgets(
     'Home shows the status, three actions, issues and today\'s activity',

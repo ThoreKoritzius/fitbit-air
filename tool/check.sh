@@ -11,6 +11,7 @@ flutter test
 
 cd "$package_dir/example"
 flutter test
+flutter test test/calendar_relay_test.dart --dart-define=AIR_RELAY_STORE=true
 flutter build apk --debug
 
 cd "$package_dir/example/android"

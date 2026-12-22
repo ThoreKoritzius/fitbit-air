@@ -83,8 +83,10 @@ Data the app *accesses* but does not collect, to explain if asked:
 - **Release build:** build with your release key (see [release.md](release.md)) as an App Bundle.
 - **Developer tools:** the Play bundle is built with
   `--dart-define=AIR_RELAY_STORE=true` (the release workflow does this), which
-  removes Device → Developer tools and the wrist-presence trial. The GitHub APK
-  keeps them. Build locally with
+  removes Device → Developer tools, the raw device controls on Device (strength,
+  heart rate, Bluetooth services) and the wrist-presence trial. The GitHub APK
+  keeps them. `flutter test test/calendar_relay_test.dart
+  --dart-define=AIR_RELAY_STORE=true` checks this (CI runs it). Build locally with
   `flutter build appbundle --release --dart-define=AIR_RELAY_STORE=true`.
 - **Testing:** new personal developer accounts must run a closed test with at least 12 testers for 14 days before production access.
 - **Authorization:** the question about Google's terms for third-party connections to the Air is still open. Consider asking Google first.

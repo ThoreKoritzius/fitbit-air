@@ -120,7 +120,7 @@ class DeviceOverview extends StatelessWidget {
                     : Icons.battery_std,
                 title: 'Battery',
                 value: state.batteryUnavailable
-                    ? 'Unavailable'
+                    ? 'Not shared'
                     : battery == null
                     ? state.batteryPending
                           ? 'Checking…'
@@ -129,7 +129,7 @@ class DeviceOverview extends StatelessWidget {
                           : 'Not checked'
                     : '${battery.percent}%',
                 detail: state.batteryUnavailable
-                    ? 'See Google Health'
+                    ? 'Tap for Google Health'
                     : battery == null && state.batteryError != null
                     ? 'Tap for details'
                     : AirStatusStrip.readingAge(state.batteryReadAt),
@@ -216,11 +216,13 @@ class DeviceOverview extends StatelessWidget {
             Text(
               [
                 ?model,
-                if (firmware != null)
+                // Battery is withheld there, so the secure read that marks a
+                // firmware verified never succeeds; alerts still work.
+                if (firmware != null && state.batteryUnavailable)
+                  'Firmware $firmware'
+                else if (firmware != null)
                   'Firmware $firmware · ${FitbitAir.testedFirmware.contains(firmware)
                       ? 'tested'
-                      : state.batteryUnavailable
-                      ? 'Battery in Google Health'
                       : state.workingFirmware == firmware
                       ? 'Secure connection verified on this Air'
                       : 'Compatibility unverified'}',

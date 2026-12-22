@@ -1,12 +1,57 @@
 import 'package:fitbit_air_example/demo/app_theme.dart';
 import 'package:fitbit_air_example/demo/demo_controller.dart';
+import 'package:fitbit_air_example/demo/quiet_hours_page.dart';
 import 'package:fitbit_air_example/demo/relay_panel.dart';
 import 'package:fitbit_air_example/demo/rules_panel.dart';
+import 'package:fitbit_air_example/demo/relay_settings.dart';
 import 'package:fitbit_air_example/demo/setup_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('quiet hours day labels stay apart with large text', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final controller = DemoController()
+      ..initialized = true
+      ..settings = const RelaySettings(
+        quietEnabled: true,
+        startMinute: 22 * 60 + 30,
+        endMinute: 7 * 60,
+      );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: airRelayTheme(Brightness.light),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(1.6)),
+          child: child!,
+        ),
+        home: QuietHoursPage(controller: controller, perform: (_) {}),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    final day = tester.getRect(find.byKey(const ValueKey('quiet-day')));
+    Rect? previous;
+    for (final hour in const [0, 6, 12, 18, 24]) {
+      final label = tester.getRect(
+        find.byKey(ValueKey('quiet-day-label-$hour')),
+      );
+      expect(label.left, greaterThanOrEqualTo(day.left));
+      expect(label.right, lessThanOrEqualTo(day.right));
+      if (previous != null) {
+        expect(label.left - previous.right, greaterThanOrEqualTo(4));
+      }
+      previous = label;
+    }
+  });
+
   for (final brightness in Brightness.values) {
     testWidgets('relay controls fit a phone in ${brightness.name} mode', (
       tester,
