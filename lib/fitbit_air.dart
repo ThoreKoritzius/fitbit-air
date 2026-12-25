@@ -737,6 +737,7 @@ enum AirFailureKind {
     'HANDSHAKE_TIMEOUT' ||
     'AIR_NO_REPLY' ||
     'HAPTIC_UNCONFIRMED' ||
+    'GATT_NOT_ESTABLISHED' ||
     'GATT_CONNECT' ||
     'GATT_DISCOVERY' ||
     'GATT_DISCONNECTED' ||

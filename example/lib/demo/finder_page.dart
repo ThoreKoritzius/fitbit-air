@@ -17,6 +17,9 @@ class _FinderPageState extends State<FinderPage> with WidgetsBindingObserver {
   AirFinderReading? _reading;
   Timer? _clock;
   String? _error;
+  bool _paused = false;
+  bool _waitingForBluetooth = false;
+  bool _waitingForBond = false;
 
   /// When the current Find my Air ring started; null while none runs.
   DateTime? _ringStarted;
@@ -31,12 +34,27 @@ class _FinderPageState extends State<FinderPage> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _start();
     _clock = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() {});
+      if (!mounted || _paused) return;
+      if (widget.controller.bluetoothEnabled == false) {
+        _waitingForBluetooth = true;
+        if (_subscription != null) unawaited(_stop());
+      } else if (_waitingForBluetooth ||
+          (_waitingForBond && widget.controller.airConnected == true)) {
+        _start();
+      }
+      setState(() {});
     });
   }
 
   void _start() {
-    if (_subscription != null || !mounted) return;
+    if (_subscription != null || !mounted || _paused) return;
+    if (widget.controller.bluetoothEnabled == false) {
+      _waitingForBluetooth = true;
+      return;
+    }
+    _waitingForBluetooth = false;
+    _waitingForBond = false;
+    _error = null;
     _subscription = FitbitAir.watchProximity().listen(
       (reading) {
         if (!mounted) return;
@@ -62,7 +80,15 @@ class _FinderPageState extends State<FinderPage> with WidgetsBindingObserver {
       onError: (Object error) {
         if (mounted) {
           setState(() {
-            _error = '$error';
+            // During startup Android may not list the bond yet. Wait for a
+            // positive connection event instead of repeatedly opening GATT.
+            _waitingForBond =
+                error is FitbitAirException &&
+                error.code == 'AIR_NOT_FOUND' &&
+                widget.controller.airConnected != true;
+            _error = error is FitbitAirException
+                ? DemoController.recoveryHint(error.code)
+                : 'Could not check the signal. Try again shortly.';
             _reading = null;
           });
         }
@@ -77,7 +103,7 @@ class _FinderPageState extends State<FinderPage> with WidgetsBindingObserver {
     final subscription = _subscription;
     _subscription = null;
     await subscription?.cancel();
-    if (mounted) {
+    if (mounted && _subscription == null) {
       setState(() {
         _reading = null;
         _history.clear();
@@ -88,9 +114,11 @@ class _FinderPageState extends State<FinderPage> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      _paused = false;
       _start();
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
+      _paused = true;
       unawaited(_stop());
       // Nobody is looking for it with the app in the background.
       unawaited(widget.controller.stopFindRing());
@@ -228,14 +256,16 @@ class _FinderPageState extends State<FinderPage> with WidgetsBindingObserver {
                 ),
                 const SizedBox(height: 20),
                 Text(
-                  fresh
+                  _waitingForBluetooth
+                      ? 'Turn on Bluetooth to find your Air.'
+                      : fresh
                       ? 'Move a few steps, then pause. Follow the stronger signal.'
-                      : 'Try where you last had it. Your Air needs some battery and '
-                            'must be within Bluetooth range.',
+                      : 'Keep your Air nearby. If it’s already connected, let '
+                            'Google Health finish syncing and try again.',
                   textAlign: TextAlign.center,
                   style: muted,
                 ),
-                if (_error != null) ...[
+                if (!_waitingForBluetooth && _error != null) ...[
                   const SizedBox(height: 12),
                   Text(
                     _error!,

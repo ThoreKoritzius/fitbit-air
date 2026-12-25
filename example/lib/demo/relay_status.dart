@@ -147,7 +147,7 @@ class RelayStatus {
     if (state.airConnected == false) {
       return const RelayStatus(
         'Air not connected',
-        'Alerts can’t reach your wrist until the Air is back near this phone. Missed alerts are not replayed.',
+        'Android reports no connection. If your Air is nearby, open Device and tap Check signal.',
         level: StatusLevel.warning,
       );
     }

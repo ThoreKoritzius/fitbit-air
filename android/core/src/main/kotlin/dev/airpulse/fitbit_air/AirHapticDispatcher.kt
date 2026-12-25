@@ -271,7 +271,7 @@ class AirHapticDispatcher internal constructor(
     companion object {
         /** Errors raised before any device command can have been sent. */
         @JvmField
-        val unsentErrorCodes: Set<String> = setOf("HANDSHAKE_TIMEOUT", "AIR_NO_REPLY")
+        val unsentErrorCodes: Set<String> = setOf("GATT_NOT_ESTABLISHED", "HANDSHAKE_TIMEOUT", "AIR_NO_REPLY")
 
         private fun unverified(what: String) = Result.failure<Unit>(FitbitAirException("UNVERIFIED", what))
 
