@@ -42,6 +42,7 @@ class DemoController extends ChangeNotifier {
   DateTime? signalReadAt;
   DateTime? _lastSignalAttempt;
   String? signalError;
+  String? _signalErrorCode;
   bool _deviceVisible = false;
   bool get canReadSignal =>
       _deviceReadInFlight == null &&
@@ -69,7 +70,9 @@ class DemoController extends ChangeNotifier {
     // Automatic checks must not compete with Google Health to reconnect.
     // The explicit Check signal action still works when the hint is stale.
     if (!canReadSignal ||
-        (!force && airConnected == false) ||
+        (!force &&
+            (airUnavailable ||
+                (_connection != null && airConnected == null))) ||
         (!force &&
             _lastSignalAttempt != null &&
             DateTime.now().difference(_lastSignalAttempt!) <
@@ -85,6 +88,7 @@ class DemoController extends ChangeNotifier {
     signalReading = true;
     _lastSignalAttempt = DateTime.now();
     signalError = null;
+    _signalErrorCode = null;
     _changed();
     try {
       if (relayRunning) {
@@ -97,8 +101,26 @@ class DemoController extends ChangeNotifier {
       }
       if (signalRssi == null) throw StateError('No signal reading');
       signalReadAt = DateTime.now();
-    } catch (_) {
-      signalError = 'Could not check signal. Try again shortly.';
+    } catch (error) {
+      // Keep native messages and identifiers out of the copyable report.
+      final code = switch (error) {
+        FitbitAirException e => e.code,
+        PlatformException e => e.code,
+        TimeoutException _ => 'TIMEOUT',
+        _ => 'UNKNOWN',
+      };
+      _signalErrorCode = code;
+      signalError = switch (code) {
+        'PERMISSION_DENIED' ||
+        'BLUETOOTH_PERMISSION' ||
+        'BLUETOOTH_DISABLED' ||
+        'BLUETOOTH_OFF' ||
+        'AIR_NOT_FOUND' ||
+        'PAIRING_REQUIRED' => recoveryHint(code),
+        'BUSY' => 'Air Relay is busy. Check the signal again shortly.',
+        _ =>
+          'Could not read the signal. Sync your Air in Google Health, then tap Check signal.',
+      };
     } finally {
       signalReading = false;
       _changed();
@@ -122,8 +144,19 @@ class DemoController extends ChangeNotifier {
       : null;
   String? batteryError;
   String? batteryErrorCode;
+
+  /// Android's last connection hint; null while unknown.
   bool? airConnected;
+
+  /// Why the connection cannot be watched right now, such as `AIR_NOT_FOUND`.
+  /// Kept apart from [airConnected]: Android has not reported a disconnect.
+  String? connectionErrorCode;
+
+  /// Automatic device reads wait; the user's own checks still run.
+  bool get airUnavailable =>
+      airConnected == false || connectionErrorCode != null;
   StreamSubscription<AirConnectionEvent>? _connection;
+  Timer? _watchRetry;
   bool _visible = false;
   Timer? _automaticBatteryTimer;
   bool get batteryPending => batteryReading || _automaticBatteryTimer != null;
@@ -165,7 +198,7 @@ class DemoController extends ChangeNotifier {
   bool get _shouldUpdateBattery =>
       !_disposed &&
       _visible &&
-      airConnected != false &&
+      !airUnavailable &&
       setupCompleted &&
       canReadBattery &&
       !batteryUnavailable &&
@@ -237,7 +270,7 @@ class DemoController extends ChangeNotifier {
   bool get _shouldCheckFirmware =>
       !_disposed &&
       _visible &&
-      airConnected != false &&
+      !airUnavailable &&
       setupCompleted &&
       _deviceIdle &&
       _firmwareDue &&
@@ -697,9 +730,7 @@ class DemoController extends ChangeNotifier {
     if (visible && !_visible) _batteryResumedAt = DateTime.now();
     _visible = visible;
     if (!visible) {
-      unawaited(_connection?.cancel());
-      _connection = null;
-      airConnected = null;
+      _stopWatchingConnection();
     }
     _scheduleBatteryUpdate();
     _watchConnectionIfAllowed();
@@ -712,21 +743,52 @@ class DemoController extends ChangeNotifier {
     }
   }
 
+  void _stopWatchingConnection() {
+    _watchRetry?.cancel();
+    _watchRetry = null;
+    unawaited(_connection?.cancel());
+    _connection = null;
+    airConnected = null;
+    connectionErrorCode = null;
+  }
+
   void _watchConnectionIfAllowed() {
-    if (!_visible || _disposed || !bluetoothPermission || _connection != null) {
+    if (!_visible || _disposed) return;
+    if (!bluetoothPermission || bluetoothEnabled == false) {
+      _stopWatchingConnection();
       return;
     }
+    if (_connection != null || _watchRetry != null) return;
     _connection = FitbitAir.watchConnection().listen(
       (event) {
-        if (airConnected == false && event.connected == true) {
+        if (airUnavailable && event.connected == true) {
           _verifyFirmware = true;
         }
+        connectionErrorCode = null;
         airConnected = event.connected;
         _scheduleBatteryUpdate();
         _changed();
       },
       onError: (Object error) {
         airConnected = null;
+        connectionErrorCode = error is FitbitAirException
+            ? error.code
+            : 'UNKNOWN';
+        _scheduleBatteryUpdate();
+        _changed();
+      },
+      onDone: () {
+        // Android can temporarily return no bonded Air during Bluetooth
+        // startup. An ended subscription will never deliver a reconnect.
+        _connection = null;
+        if (!_visible || _disposed) return;
+        airConnected = null;
+        connectionErrorCode ??= 'STREAM_ENDED';
+        _watchRetry = Timer(const Duration(seconds: 30), () {
+          _watchRetry = null;
+          _watchConnectionIfAllowed();
+        });
+        _scheduleBatteryUpdate();
         _changed();
       },
     );
@@ -1569,6 +1631,13 @@ class DemoController extends ChangeNotifier {
     'firmware': firmware,
     'firmwareTested': firmwareTested,
     'exportedAt': DateTime.now().toUtc().toIso8601String(),
+    'signal': {
+      'lastAttempt': _lastSignalAttempt?.toUtc().toIso8601String(),
+      'lastSuccess': signalReadAt?.toUtc().toIso8601String(),
+      'errorCode': _signalErrorCode,
+      'connectionHint': airConnected,
+      'connectionErrorCode': connectionErrorCode,
+    },
     'battery': {
       'hasReading': battery != null,
       'readAt': batteryReadAt?.toUtc().toIso8601String(),
@@ -1628,7 +1697,7 @@ class DemoController extends ChangeNotifier {
   String exportJson() => const JsonEncoder.withIndent('  ').convert(report());
 
   /// Must match `version` in pubspec.yaml; a test checks this.
-  static const appVersion = '0.6.1';
+  static const appVersion = '0.6.2';
 
   static String recoveryHint(String code) => switch (code) {
     'TIMEOUT' =>
@@ -1649,6 +1718,8 @@ class DemoController extends ChangeNotifier {
       'Your Air stopped answering partway. It may have vibrated; keep it near the phone before trying again.',
     'CANNOT_CANCEL_WRITE' =>
       'This haptic must finish verification and restoration. Wait for completion.',
+    'GATT_NOT_ESTABLISHED' =>
+      'Bluetooth could not connect. Sync your Air in Google Health, then try again.',
     'GATT_CONNECT' || 'GATT_DISCONNECTED' =>
       'Keep the Air near the phone and check Google Health. Delivery may be uncertain; no automatic retry.',
     'HEART_RATE_UNAVAILABLE' || 'HEART_RATE_TIMEOUT' =>
@@ -1671,7 +1742,7 @@ class DemoController extends ChangeNotifier {
     _automaticBatteryTimer?.cancel();
     _firmwareTimer?.cancel();
     _poll?.cancel();
-    unawaited(_connection?.cancel());
+    _stopWatchingConnection();
     super.dispose();
   }
 }

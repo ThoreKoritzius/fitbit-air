@@ -24,7 +24,9 @@ class DeviceOverview extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final rssi = state.signalRssi;
     final signal = rssi == null
-        ? 'Not checked'
+        ? state.signalError == null
+              ? 'Not checked'
+              : 'Unavailable'
         : rssi >= -60
         ? 'Strong'
         : rssi >= -80
@@ -173,7 +175,13 @@ class DeviceOverview extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Signal is a rough proximity hint.',
+                state.connectionErrorCode == 'AIR_NOT_FOUND'
+                    ? 'Android doesn’t list a paired Air. Pair it in Google Health.'
+                    : state.airConnected == false &&
+                          state.bluetoothPermission &&
+                          state.bluetoothEnabled != false
+                    ? 'Android reports no connection. Tap Check signal to try a direct reading.'
+                    : 'Signal is a rough proximity hint.',
                 style: text.bodySmall?.copyWith(color: colors.onSurfaceVariant),
               ),
               Align(

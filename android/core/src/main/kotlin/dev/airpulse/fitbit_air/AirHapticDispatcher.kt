@@ -222,10 +222,15 @@ class AirHapticDispatcher internal constructor(
         attempt(pending.command) { first ->
             val code = first.error?.code
             if (retryUnsent && first.status == AirHapticDispatchStatus.FAILED && code in unsentErrorCodes) {
+                val expiresAt = pending.command.expiresAtMillis
+                // A retry that cannot start in time must not hide why the command failed.
+                if (clock() + retryDelayMillis >= expiresAt) return@attempt finish(pending, first)
                 pause(retryDelayMillis) {
-                    if (closed) finish(pending, first)
+                    if (closed || clock() >= expiresAt) finish(pending, first)
                     else attempt(pending.command) { retried ->
-                        finish(pending, retried.copy(attempts = 2))
+                        // Expiring before the retry's write says nothing new: keep the cause.
+                        finish(pending, if (retried.status == AirHapticDispatchStatus.EXPIRED) first
+                            else retried.copy(attempts = 2))
                     }
                 }
             } else finish(pending, first)
@@ -271,7 +276,7 @@ class AirHapticDispatcher internal constructor(
     companion object {
         /** Errors raised before any device command can have been sent. */
         @JvmField
-        val unsentErrorCodes: Set<String> = setOf("HANDSHAKE_TIMEOUT", "AIR_NO_REPLY")
+        val unsentErrorCodes: Set<String> = setOf("GATT_NOT_ESTABLISHED", "HANDSHAKE_TIMEOUT", "AIR_NO_REPLY")
 
         private fun unverified(what: String) = Result.failure<Unit>(FitbitAirException("UNVERIFIED", what))
 

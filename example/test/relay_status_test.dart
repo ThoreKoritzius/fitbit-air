@@ -137,6 +137,18 @@ void main() {
     expect(status.recovery, RelayRecovery.none);
   });
 
+  test('a missing pairing points to pairing, not to a signal check', () {
+    state
+      ..relayRunning = true
+      ..relayReady = true
+      ..connectionErrorCode = 'AIR_NOT_FOUND';
+    final status = RelayStatus.fromController(state);
+    expect(status.title, 'Can’t find your paired Air');
+    expect(status.detail, contains('Google Health'));
+    expect(status.detail, isNot(contains('Check signal')));
+    expect(status.recovery, RelayRecovery.setup);
+  });
+
   test('two unconfirmed alerts in a row are shown, one is not', () {
     state
       ..relayRunning = true

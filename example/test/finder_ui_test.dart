@@ -7,6 +7,40 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets(
+    'finder waits for Bluetooth and reopens exactly once when it returns',
+    (tester) async {
+      final controller = DemoController()
+        ..initialized = true
+        ..bluetoothEnabled = false;
+      addTearDown(controller.dispose);
+      final calls = <String>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(const MethodChannel('fitbit_air/finder'), (
+            call,
+          ) async {
+            calls.add(call.method);
+            return null;
+          });
+      await tester.pumpWidget(
+        MaterialApp(home: FinderPage(controller: controller)),
+      );
+      expect(find.text('Turn on Bluetooth to find your Air.'), findsOneWidget);
+      expect(calls, isEmpty);
+      controller.bluetoothEnabled = true;
+      await tester.pump(const Duration(seconds: 3));
+      expect(calls, ['listen']);
+      controller.bluetoothEnabled = false;
+      await tester.pump(const Duration(seconds: 2));
+      expect(calls, ['listen', 'cancel']);
+      controller.bluetoothEnabled = true;
+      await tester.pump(const Duration(seconds: 2));
+      expect(calls, ['listen', 'cancel', 'listen']);
+      await tester.pumpWidget(const SizedBox());
+      expect(calls.last, 'cancel');
+    },
+  );
+
   testWidgets('the finder shows the live gauge, ring and help', (tester) async {
     final controller = DemoController()..initialized = true;
     addTearDown(controller.dispose);

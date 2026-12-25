@@ -10,6 +10,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 
 /**
  * Reports whether the Air's Bluetooth link is up, from Android's system
@@ -24,12 +26,21 @@ import android.os.Build
 internal class AirConnectionWatcher(
     private val context: Context,
     private val device: BluetoothDevice,
+    recheckDisconnected: Boolean = false,
     private val emit: (Map<String, Any>) -> Unit,
 ) {
     private var registered = false
-    private var last: Boolean? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private val hints = AirConnectionHints(
+        query = if (recheckDisconnected) ({ isConnected(context, device) }) else null,
+        schedule = { task, delay -> handler.postDelayed(task, delay) },
+        cancel = { handler.removeCallbacks(it) },
+    ) { connected ->
+        emit(mapOf("connected" to connected, "receivedAtMillis" to System.currentTimeMillis()))
+    }
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            if (!registered) return
             if (intent.action == BluetoothAdapter.ACTION_STATE_CHANGED) {
                 when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)) {
                     BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> publish(false)
@@ -68,14 +79,11 @@ internal class AirConnectionWatcher(
     fun close() {
         if (!registered) return
         registered = false
+        hints.close()
         runCatching { context.unregisterReceiver(receiver) }
     }
 
-    private fun publish(connected: Boolean) {
-        if (connected == last) return
-        last = connected
-        emit(mapOf("connected" to connected, "receivedAtMillis" to System.currentTimeMillis()))
-    }
+    private fun publish(connected: Boolean) = hints.update(connected)
 
     companion object {
         internal fun isConnected(
@@ -93,5 +101,50 @@ internal class AirConnectionWatcher(
             val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
             manager?.getConnectionState(device, BluetoothProfile.GATT) ?: BluetoothProfile.STATE_DISCONNECTED
         }
+    }
+}
+
+/**
+ * A reconnect broadcast may be missing, or an old disconnect may arrive last.
+ * Reconcile a negative hint with Android's passive GATT snapshot only. Never
+ * scan, open a GATT client or shorten the link release for Google Health.
+ * All callbacks, including close, run on the main thread.
+ */
+internal class AirConnectionHints(
+    private val query: (() -> Boolean)?,
+    private val schedule: (Runnable, Long) -> Unit,
+    private val cancel: (Runnable) -> Unit,
+    private val emit: (Boolean) -> Unit,
+) {
+    private var last: Boolean? = null
+    private var closed = false
+    private var delay = AirLinkReset.RELEASE_MS
+    private val recheck = object : Runnable {
+        override fun run() {
+            if (closed || last != false || query == null) return
+            if (query()) {
+                update(true)
+            } else {
+                delay = minOf(delay * 2, 60_000L)
+                schedule(this, delay)
+            }
+        }
+    }
+
+    fun update(connected: Boolean) {
+        if (closed || last == connected) return
+        last = connected
+        if (connected) {
+            cancel(recheck)
+        } else if (query != null) {
+            delay = AirLinkReset.RELEASE_MS
+            schedule(recheck, delay)
+        }
+        emit(connected)
+    }
+
+    fun close() {
+        closed = true
+        cancel(recheck)
     }
 }

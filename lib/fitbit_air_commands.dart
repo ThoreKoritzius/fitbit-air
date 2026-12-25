@@ -120,7 +120,7 @@ class AirHapticDispatchResult {
 /// Reuse one dispatcher. Accepted IDs are remembered even after failure: a lost
 /// response can mean a command physically ran, so such failures are never
 /// retried. The one exception is [retryUnsent]: a failure raised before any
-/// command can reach the Air (`HANDSHAKE_TIMEOUT`, `AIR_NO_REPLY`) is retried
+/// command can reach the Air (`GATT_NOT_ESTABLISHED`, `HANDSHAKE_TIMEOUT`, `AIR_NO_REPLY`) is retried
 /// once. `HAPTIC_UNCONFIRMED` is never retried: the pulse may have happened.
 /// Host apps must persist deduplication across restarts and coordinate separate
 /// isolates/processes. The Android transport additionally rejects simultaneous
@@ -155,7 +155,11 @@ class AirHapticDispatcher {
   final Duration retryDelay;
 
   /// Errors raised before any device command can have been sent.
-  static const unsentErrorCodes = {'HANDSHAKE_TIMEOUT', 'AIR_NO_REPLY'};
+  static const unsentErrorCodes = {
+    'GATT_NOT_ESTABLISHED',
+    'HANDSHAKE_TIMEOUT',
+    'AIR_NO_REPLY',
+  };
   final _queue = Queue<_PendingCommand>();
   final _seen = <String, DateTime>{};
   final _pendingIds = <String>{};
@@ -240,20 +244,22 @@ class AirHapticDispatcher {
               result.status == AirHapticDispatchStatus.failed &&
               unsentErrorCodes.contains(code)) {
             // Do not block fresh work behind a retry that cannot start in time.
-            if (!clock
+            // The result keeps the failure, so callers still learn the cause.
+            if (clock
                 .now()
                 .add(retryDelay)
                 .isBefore(pending.command.expiresAt)) {
-              result = const AirHapticDispatchResult(
-                AirHapticDispatchStatus.expired,
-              );
-            } else {
               await _pause(retryDelay);
               if (!_closed) {
                 final retried = await _attempt(pending.command);
+                // Expiring before the retry's write says nothing new.
+                final outcome =
+                    retried.status == AirHapticDispatchStatus.expired
+                    ? result
+                    : retried;
                 result = AirHapticDispatchResult(
-                  retried.status,
-                  error: retried.error,
+                  outcome.status,
+                  error: outcome.error,
                   attempts: 1 + retried.attempts,
                 );
               }

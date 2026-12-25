@@ -28,6 +28,31 @@ void main() {
   });
   tearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
+  for (final code in [
+    'GATT_NOT_ESTABLISHED',
+    'GATT_CONNECT',
+    'GATT_DISCONNECTED',
+  ]) {
+    test('only an initial unsent connection failure can retry ($code)', () {
+      fakeAsync((time) {
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          calls.add(call.method);
+          throw PlatformException(code: code);
+        });
+        final dispatcher = AirHapticDispatcher();
+        AirHapticDispatchResult? result;
+        dispatcher.submit(command('connection')).then((r) => result = r);
+        time.elapse(const Duration(seconds: 2));
+        expect(calls.length, 1);
+        time.elapse(const Duration(seconds: 10));
+        expect(result?.status, AirHapticDispatchStatus.failed);
+        expect(calls.length, code == 'GATT_NOT_ESTABLISHED' ? 2 : 1);
+        expect(result?.attempts, calls.length);
+        dispatcher.close();
+      });
+    });
+  }
+
   for (final count in [3, 4]) {
     test(
       'a $count-pulse pattern uses one tap operation with its original deadline',
@@ -272,7 +297,8 @@ void main() {
             .then((r) => dropped = r);
         dispatcher.submit(command('fresh'));
         time.flushMicrotasks();
-        expect(dropped?.status, AirHapticDispatchStatus.expired);
+        expect(dropped?.status, AirHapticDispatchStatus.failed);
+        expect(dropped?.error?.code, 'AIR_NO_REPLY');
         expect(dropped?.attempts, 1);
         expect(calls.length, 1);
         time.elapse(const Duration(seconds: 2));
@@ -548,6 +574,26 @@ void main() {
     },
   );
 
+  test('a retry that expires before its write keeps the first failure', () {
+    fakeAsync((time) {
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call.method);
+        throw PlatformException(
+          code: calls.length == 1 ? 'GATT_NOT_ESTABLISHED' : 'COMMAND_EXPIRED',
+        );
+      });
+      final dispatcher = AirHapticDispatcher();
+      AirHapticDispatchResult? result;
+      dispatcher.submit(command('late-retry')).then((r) => result = r);
+      time.elapse(const Duration(seconds: 10));
+      expect(result?.status, AirHapticDispatchStatus.failed);
+      expect(result?.error?.code, 'GATT_NOT_ESTABLISHED');
+      expect(result?.attempts, 1);
+      expect(calls.length, 2);
+      dispatcher.close();
+    });
+  });
+
   test('a second unsent failure is reported, not retried again', () {
     fakeAsync((time) {
       messenger.setMockMethodCallHandler(channel, (call) async {
@@ -573,10 +619,12 @@ void main() {
         throw PlatformException(code: 'HANDSHAKE_TIMEOUT', message: 'Raced.');
       });
       final dispatcher = AirHapticDispatcher();
-      AirHapticDispatchResult? expired;
-      dispatcher.submit(command('short', lifetime: 2)).then((r) => expired = r);
+      AirHapticDispatchResult? late;
+      dispatcher.submit(command('short', lifetime: 2)).then((r) => late = r);
       time.elapse(const Duration(seconds: 3));
-      expect(expired?.status, AirHapticDispatchStatus.expired);
+      expect(late?.status, AirHapticDispatchStatus.failed);
+      expect(late?.error?.code, 'HANDSHAKE_TIMEOUT');
+      expect(late?.attempts, 1);
       expect(calls.length, 1);
       dispatcher.close();
 

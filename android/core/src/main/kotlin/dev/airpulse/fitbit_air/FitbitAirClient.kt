@@ -459,8 +459,11 @@ internal class FitbitAirClient(
                 return@withBluetoothPermission
             }
             connectionWatcher?.close()
-            connectionWatcher = AirConnectionWatcher(appContext, device) { events.success(it) }
-                .also { it.start() }
+            // Only reconcile the status stream. The warm link has its own watchdog
+            // and must keep its existing Google Health handover timing.
+            connectionWatcher = AirConnectionWatcher(appContext, device, recheckDisconnected = true) {
+                events.success(it)
+            }.also { it.start() }
         }
     }
 
@@ -751,6 +754,9 @@ internal class FitbitAirClient(
             operation is Operation.Ring -> operation.maxMillis + OPERATION_TIMEOUT_MS
             else -> OPERATION_TIMEOUT_MS
         })
+        // A warm delegate can receive a disconnect after a write without ever
+        // seeing CONNECTED. Arm this only for the initial direct attempt.
+        var awaitingFirstConnection = false
         val callback = object : BluetoothGattCallback() {
             // A warm connection can outlive its delegate. Check both identities on main.
             private val callbacks = AirSessionCallbacks(
@@ -760,7 +766,12 @@ internal class FitbitAirClient(
 
             override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) = callbacks.dispatch(g) {
                 if (g !== gatt) return@dispatch
-                if (status != BluetoothGatt.GATT_SUCCESS) {
+                val initialFailure = awaitingFirstConnection && !sessionStarted
+                if (newState == android.bluetooth.BluetoothProfile.STATE_CONNECTED) awaitingFirstConnection = false
+                if (initialFailure && (status != BluetoothGatt.GATT_SUCCESS ||
+                        newState == android.bluetooth.BluetoothProfile.STATE_DISCONNECTED)) {
+                    finishError("GATT_NOT_ESTABLISHED", "Bluetooth did not establish the link (status $status).")
+                } else if (status != BluetoothGatt.GATT_SUCCESS) {
                     finishError("GATT_CONNECT", "Bluetooth connection failed (status $status).")
                 } else if (newState == android.bluetooth.BluetoothProfile.STATE_CONNECTED &&
                     activeOperation == Operation.ReadSignalStrength) {
@@ -903,19 +914,22 @@ internal class FitbitAirClient(
             }
             return
         }
-        connectFresh(device, callback)
+        awaitingFirstConnection = expiresAt != null &&
+            (operation == Operation.PreviewHaptic || operation is Operation.Tap || operation == Operation.SinglePulse)
+        connectFresh(device, callback, awaitingFirstConnection)
     }
 
     @SuppressLint("MissingPermission")
-    private fun connectFresh(device: BluetoothDevice, callback: BluetoothGattCallback) {
+    private fun connectFresh(device: BluetoothDevice, callback: BluetoothGattCallback, initialAlert: Boolean = false) {
+        val failure = if (initialAlert) "GATT_NOT_ESTABLISHED" else "GATT_CONNECT"
         val connection = try {
             device.connectGatt(appContext, false, callback, BluetoothDevice.TRANSPORT_LE)
         } catch (error: Exception) {
-            finishError("GATT_CONNECT", error.message ?: "Could not start Bluetooth connection.")
+            finishError(failure, error.message ?: "Could not start Bluetooth connection.")
             return
         }
         if (connection == null) {
-            finishError("GATT_CONNECT", "Android did not create a Bluetooth connection.")
+            finishError(failure, "Android did not create a Bluetooth connection.")
         } else {
             gatt = connection
         }
