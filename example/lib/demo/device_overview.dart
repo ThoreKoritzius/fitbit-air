@@ -175,9 +175,11 @@ class DeviceOverview extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                state.airConnected == false &&
-                        state.bluetoothPermission &&
-                        state.bluetoothEnabled != false
+                state.connectionErrorCode == 'AIR_NOT_FOUND'
+                    ? 'Android doesn’t list a paired Air. Pair it in Google Health.'
+                    : state.airConnected == false &&
+                          state.bluetoothPermission &&
+                          state.bluetoothEnabled != false
                     ? 'Android reports no connection. Tap Check signal to try a direct reading.'
                     : 'Signal is a rough proximity hint.',
                 style: text.bodySmall?.copyWith(color: colors.onSurfaceVariant),

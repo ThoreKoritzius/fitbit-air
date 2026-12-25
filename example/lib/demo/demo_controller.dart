@@ -71,7 +71,7 @@ class DemoController extends ChangeNotifier {
     // The explicit Check signal action still works when the hint is stale.
     if (!canReadSignal ||
         (!force &&
-            (airConnected == false ||
+            (airUnavailable ||
                 (_connection != null && airConnected == null))) ||
         (!force &&
             _lastSignalAttempt != null &&
@@ -144,7 +144,17 @@ class DemoController extends ChangeNotifier {
       : null;
   String? batteryError;
   String? batteryErrorCode;
+
+  /// Android's last connection hint; null while unknown.
   bool? airConnected;
+
+  /// Why the connection cannot be watched right now, such as `AIR_NOT_FOUND`.
+  /// Kept apart from [airConnected]: Android has not reported a disconnect.
+  String? connectionErrorCode;
+
+  /// Automatic device reads wait; the user's own checks still run.
+  bool get airUnavailable =>
+      airConnected == false || connectionErrorCode != null;
   StreamSubscription<AirConnectionEvent>? _connection;
   Timer? _watchRetry;
   bool _visible = false;
@@ -188,7 +198,7 @@ class DemoController extends ChangeNotifier {
   bool get _shouldUpdateBattery =>
       !_disposed &&
       _visible &&
-      airConnected != false &&
+      !airUnavailable &&
       setupCompleted &&
       canReadBattery &&
       !batteryUnavailable &&
@@ -260,7 +270,7 @@ class DemoController extends ChangeNotifier {
   bool get _shouldCheckFirmware =>
       !_disposed &&
       _visible &&
-      airConnected != false &&
+      !airUnavailable &&
       setupCompleted &&
       _deviceIdle &&
       _firmwareDue &&
@@ -739,6 +749,7 @@ class DemoController extends ChangeNotifier {
     unawaited(_connection?.cancel());
     _connection = null;
     airConnected = null;
+    connectionErrorCode = null;
   }
 
   void _watchConnectionIfAllowed() {
@@ -750,15 +761,19 @@ class DemoController extends ChangeNotifier {
     if (_connection != null || _watchRetry != null) return;
     _connection = FitbitAir.watchConnection().listen(
       (event) {
-        if (airConnected == false && event.connected == true) {
+        if (airUnavailable && event.connected == true) {
           _verifyFirmware = true;
         }
+        connectionErrorCode = null;
         airConnected = event.connected;
         _scheduleBatteryUpdate();
         _changed();
       },
       onError: (Object error) {
-        airConnected = false;
+        airConnected = null;
+        connectionErrorCode = error is FitbitAirException
+            ? error.code
+            : 'UNKNOWN';
         _scheduleBatteryUpdate();
         _changed();
       },
@@ -767,7 +782,8 @@ class DemoController extends ChangeNotifier {
         // startup. An ended subscription will never deliver a reconnect.
         _connection = null;
         if (!_visible || _disposed) return;
-        airConnected = false;
+        airConnected = null;
+        connectionErrorCode ??= 'STREAM_ENDED';
         _watchRetry = Timer(const Duration(seconds: 30), () {
           _watchRetry = null;
           _watchConnectionIfAllowed();
@@ -1620,6 +1636,7 @@ class DemoController extends ChangeNotifier {
       'lastSuccess': signalReadAt?.toUtc().toIso8601String(),
       'errorCode': _signalErrorCode,
       'connectionHint': airConnected,
+      'connectionErrorCode': connectionErrorCode,
     },
     'battery': {
       'hasReading': battery != null,

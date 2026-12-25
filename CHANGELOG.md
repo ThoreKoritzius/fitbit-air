@@ -7,6 +7,10 @@
   waits for Bluetooth to return before resuming the search.
 - Retry a notification once within its deadline when the first Bluetooth
   connection fails before anything was sent. Never replay an uncertain write.
+- Keep the connection error in Activity and the diagnostic report when there
+  is no time left to retry, instead of recording the alert only as expired.
+- Point to pairing when Android no longer lists the Air, instead of saying it
+  is not connected.
 - Explain how to check the signal manually and report signal check errors
   in the optional diagnostic report.
 

@@ -297,7 +297,8 @@ void main() {
             .then((r) => dropped = r);
         dispatcher.submit(command('fresh'));
         time.flushMicrotasks();
-        expect(dropped?.status, AirHapticDispatchStatus.expired);
+        expect(dropped?.status, AirHapticDispatchStatus.failed);
+        expect(dropped?.error?.code, 'AIR_NO_REPLY');
         expect(dropped?.attempts, 1);
         expect(calls.length, 1);
         time.elapse(const Duration(seconds: 2));
@@ -573,6 +574,26 @@ void main() {
     },
   );
 
+  test('a retry that expires before its write keeps the first failure', () {
+    fakeAsync((time) {
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call.method);
+        throw PlatformException(
+          code: calls.length == 1 ? 'GATT_NOT_ESTABLISHED' : 'COMMAND_EXPIRED',
+        );
+      });
+      final dispatcher = AirHapticDispatcher();
+      AirHapticDispatchResult? result;
+      dispatcher.submit(command('late-retry')).then((r) => result = r);
+      time.elapse(const Duration(seconds: 10));
+      expect(result?.status, AirHapticDispatchStatus.failed);
+      expect(result?.error?.code, 'GATT_NOT_ESTABLISHED');
+      expect(result?.attempts, 1);
+      expect(calls.length, 2);
+      dispatcher.close();
+    });
+  });
+
   test('a second unsent failure is reported, not retried again', () {
     fakeAsync((time) {
       messenger.setMockMethodCallHandler(channel, (call) async {
@@ -598,10 +619,12 @@ void main() {
         throw PlatformException(code: 'HANDSHAKE_TIMEOUT', message: 'Raced.');
       });
       final dispatcher = AirHapticDispatcher();
-      AirHapticDispatchResult? expired;
-      dispatcher.submit(command('short', lifetime: 2)).then((r) => expired = r);
+      AirHapticDispatchResult? late;
+      dispatcher.submit(command('short', lifetime: 2)).then((r) => late = r);
       time.elapse(const Duration(seconds: 3));
-      expect(expired?.status, AirHapticDispatchStatus.expired);
+      expect(late?.status, AirHapticDispatchStatus.failed);
+      expect(late?.error?.code, 'HANDSHAKE_TIMEOUT');
+      expect(late?.attempts, 1);
       expect(calls.length, 1);
       dispatcher.close();
 

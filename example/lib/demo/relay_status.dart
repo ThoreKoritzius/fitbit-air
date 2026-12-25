@@ -144,6 +144,15 @@ class RelayStatus {
         level: StatusLevel.busy,
       );
     }
+    if (state.connectionErrorCode == 'AIR_NOT_FOUND') {
+      // Can also happen briefly while Bluetooth starts, so not "unpaired".
+      return const RelayStatus(
+        'Can’t find your paired Air',
+        'If Bluetooth just turned on, wait a moment. Otherwise pair your Air in Google Health.',
+        recovery: RelayRecovery.setup,
+        level: StatusLevel.warning,
+      );
+    }
     if (state.airConnected == false) {
       return const RelayStatus(
         'Air not connected',

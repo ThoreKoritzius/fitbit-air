@@ -244,20 +244,22 @@ class AirHapticDispatcher {
               result.status == AirHapticDispatchStatus.failed &&
               unsentErrorCodes.contains(code)) {
             // Do not block fresh work behind a retry that cannot start in time.
-            if (!clock
+            // The result keeps the failure, so callers still learn the cause.
+            if (clock
                 .now()
                 .add(retryDelay)
                 .isBefore(pending.command.expiresAt)) {
-              result = const AirHapticDispatchResult(
-                AirHapticDispatchStatus.expired,
-              );
-            } else {
               await _pause(retryDelay);
               if (!_closed) {
                 final retried = await _attempt(pending.command);
+                // Expiring before the retry's write says nothing new.
+                final outcome =
+                    retried.status == AirHapticDispatchStatus.expired
+                    ? result
+                    : retried;
                 result = AirHapticDispatchResult(
-                  retried.status,
-                  error: retried.error,
+                  outcome.status,
+                  error: outcome.error,
                   attempts: 1 + retried.attempts,
                 );
               }

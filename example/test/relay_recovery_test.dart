@@ -100,7 +100,16 @@ void main() {
       );
       await messenger.handlePlatformMessage(stream.name, null, null);
       await tester.pump();
-      expect(controller.airConnected, false);
+      // Android reported no disconnect; the cause stays visible.
+      expect(controller.airConnected, isNull);
+      expect(controller.connectionErrorCode, 'AIR_NOT_FOUND');
+      expect(
+        controller.report()['signal'],
+        containsPair('connectionErrorCode', 'AIR_NOT_FOUND'),
+      );
+      await controller.refresh();
+      await tester.pump();
+      expect(activeReads, 0);
       await tester.pump(const Duration(seconds: 29));
       expect(subscriptions, 1);
       expect(activeReads, 0);
@@ -117,6 +126,7 @@ void main() {
       );
       await tester.pump();
       expect(controller.airConnected, true);
+      expect(controller.connectionErrorCode, isNull);
       await controller.refresh();
       await tester.pump();
       expect(controller.signalRssi, -68);
