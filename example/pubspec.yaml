@@ -1,5 +1,5 @@
 name: fitbit_air_example
-version: 0.6.1+31
+version: 0.6.2+32
 description: "Air Relay: feel your phone's notifications and calls on your Fitbit Air. The reference app for the fitbit_air plugin."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.

@@ -332,7 +332,9 @@ serializes commands and drops duplicates and expired ones. It retries only a
 failure that guarantees nothing reached the Air, once, after 3 s:
 `HANDSHAKE_TIMEOUT` (the secure session never started) or `AIR_NO_REPLY` (the
 Air sent nothing back, either to start a session or to the read before any
-change). A lost or ambiguous result, such as
+change). The development version also retries `GATT_NOT_ESTABLISHED` when
+the first direct connection for an alert fails before connecting.
+A lost or ambiguous result, such as
 `HAPTIC_UNCONFIRMED`, is never retried. Use `AirHapticCommand.fromEventKey` to derive a stable ID from
 your source and message ID, even when the message ID exceeds 128 characters.
 

@@ -124,8 +124,10 @@ internal class AirFinder(
     private fun connect() {
         connectingAt = SystemClock.elapsedRealtime()
         // Direct connection gives quick discovery of the bonded device even if
-        // it is not advertising. Retry is bounded to one client every 20 seconds.
+        // it is not advertising. A null result has no callback. Use the same
+        // backoff as a failed callback instead of reconnecting on every tick.
         gatt = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
+        if (gatt == null) reset()
     }
     private fun emit(state: String, rssi: Int? = null) {
         if (closed) return

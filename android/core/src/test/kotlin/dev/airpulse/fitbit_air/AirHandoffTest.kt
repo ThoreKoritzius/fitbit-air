@@ -5,6 +5,7 @@ import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
+import android.bluetooth.BluetoothGattCallback
 import android.bluetooth.BluetoothGattCharacteristic
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -299,6 +300,49 @@ class AirHandoffTest {
         `when`(device.name).thenReturn("Fitbit Air")
         `when`(manager.getConnectionState(device, BluetoothProfile.GATT)).thenReturn(BluetoothProfile.STATE_CONNECTED)
         return manager
+    }
+
+    private fun directAlert(connected: Boolean, status: Int) = fixture {
+        bondAir()
+        for (name in listOf("pendingResult", "gatt", "stack")) field(name).set(client, null)
+        `when`(device.connectGatt(eq(context), eq(false), any(BluetoothGattCallback::class.java),
+            eq(BluetoothDevice.TRANSPORT_LE))).thenReturn(gatt)
+        `when`(gatt.discoverServices()).thenReturn(true)
+        client.tap(null, reply, now + 30_000)
+        val callback = field("operationCallback").get(client) as BluetoothGattCallback
+        if (connected) {
+            callback.onConnectionStateChange(gatt, BluetoothGatt.GATT_SUCCESS, BluetoothProfile.STATE_CONNECTED)
+            next().run()
+            verify(gatt).discoverServices()
+        }
+        callback.onConnectionStateChange(gatt, status, BluetoothProfile.STATE_DISCONNECTED)
+        next().run()
+        val code = if (connected) "GATT_CONNECT" else "GATT_NOT_ESTABLISHED"
+        verify(reply).error(code, if (connected) "Bluetooth connection failed (status $status)." else "Bluetooth did not establish the link (status $status).")
+        assertFalse(client.isBusy)
+        assertFalse(AirTransportLease.isHeld())
+    }
+
+    @Test fun `status 133 before connection is safe to retry`() = directAlert(false, 133)
+    @Test fun `disconnected before first connection is safe to retry`() = directAlert(false, BluetoothGatt.GATT_SUCCESS)
+    @Test fun `status 133 after connection is never classified as unsent`() = directAlert(true, 133)
+
+    @Test fun `a warm link lost during an alert is never classified as unsent`() = fixture {
+        bondAir()
+        for (name in listOf("pendingResult", "gatt", "stack")) field(name).set(client, null)
+        val warm = mock(AirWarmLink::class.java)
+        `when`(warm.gatt).thenReturn(gatt)
+        `when`(warm.address).thenReturn("11:22:33:44:55:66")
+        `when`(warm.isSettled(anyLong())).thenReturn(true)
+        `when`(warm.refreshSubscription()).thenReturn(true)
+        field("warmLink").set(client, warm)
+        client.tap(null, reply, now + 30_000)
+        assertTrue(field("usingWarmLink").getBoolean(client))
+        val callback = field("operationCallback").get(client) as BluetoothGattCallback
+        callback.onConnectionStateChange(gatt, 133, BluetoothProfile.STATE_DISCONNECTED)
+        next().run()
+        verify(reply).error("GATT_CONNECT", "Bluetooth connection failed (status 133).")
+        assertFalse(client.isBusy)
     }
 
     @Test fun `expiry during an actual release wait prevents a late tap`() = fixture {

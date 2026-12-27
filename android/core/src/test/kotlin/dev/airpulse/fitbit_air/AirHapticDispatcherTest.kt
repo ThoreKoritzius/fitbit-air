@@ -180,6 +180,16 @@ class AirHapticDispatcherTest {
         assertEquals(1, calls.size)
     }
 
+    @Test fun `a retry that expires before its write keeps the first failure`() {
+        reply = { attempt -> failure(if (attempt == 1) "GATT_NOT_ESTABLISHED" else AirCommandFailure.EXPIRED) }
+        val result = dispatcher().send(command("late-retry"))
+        time.elapse(10_000)
+        assertEquals(AirHapticDispatchStatus.FAILED, result.single().status)
+        assertEquals("GATT_NOT_ESTABLISHED", result.single().error?.code)
+        assertEquals(1, result.single().attempts)
+        assertEquals(2, calls.size)
+    }
+
     @Test fun `a second unsent failure is reported, not retried again`() {
         reply = { failure("HANDSHAKE_TIMEOUT") }
         val result = dispatcher().send(command("raced-twice"))
@@ -191,9 +201,11 @@ class AirHapticDispatcherTest {
 
     @Test fun `no retry once expired, when disabled, or after close`() {
         reply = { failure("HANDSHAKE_TIMEOUT") }
-        val expired = dispatcher().send(command("short", lifetimeSeconds = 2))
-        time.elapse(3_000)
-        assertEquals(AirHapticDispatchStatus.EXPIRED, expired.single().status)
+        val late = dispatcher().send(command("short", lifetimeSeconds = 2))
+        time.elapse(0)
+        assertEquals(AirHapticDispatchStatus.FAILED, late.single().status)
+        assertEquals("HANDSHAKE_TIMEOUT", late.single().error?.code)
+        assertEquals(1, late.single().attempts)
         assertEquals(1, calls.size)
 
         calls.clear()

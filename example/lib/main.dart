@@ -19,6 +19,7 @@ import 'demo/rules_panel.dart';
 import 'demo/wrist_presence_card.dart';
 import 'demo/setup_page.dart';
 import 'demo/relay_operation_queue.dart';
+import 'demo/relay_warm_link.dart';
 import 'demo/device_overview.dart';
 
 void main() {
@@ -80,6 +81,7 @@ Future<void> airCalendarRelay() async {
   WidgetsFlutterBinding.ensureInitialized();
   const channel = MethodChannel('fitbit_air_example/calendar_worker');
   final dispatcher = AirHapticDispatcher();
+  final warmLink = RelayWarmLink();
   final operations = RelayOperationQueue();
   // Set by stopRing; a ring still waiting in the queue then never starts.
   var ringStopped = false;
@@ -88,7 +90,7 @@ Future<void> airCalendarRelay() async {
       dispatcher.close();
       ringStopped = true;
       unawaited(FitbitAir.stopRing().catchError((Object _) {}));
-      unawaited(FitbitAir.keepLinkWarm(false).catchError((Object _) {}));
+      warmLink.close();
       return null;
     }
     if (call.method == 'stopRing') {
@@ -177,12 +179,8 @@ Future<void> airCalendarRelay() async {
     };
   });
   // Commands then reuse an open link: about a second faster per alert.
-  try {
-    await FitbitAir.keepLinkWarm(true);
-  } on FitbitAirException {
-    // Commands still work with a fresh connection each time.
-  }
-  await channel.invokeMethod<void>('ready');
+  await warmLink.start();
+  if (!warmLink.closed) await channel.invokeMethod<void>('ready');
 }
 
 class DemoApp extends StatelessWidget {
