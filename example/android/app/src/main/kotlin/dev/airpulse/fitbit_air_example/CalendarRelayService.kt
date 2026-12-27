@@ -899,8 +899,17 @@ class CalendarRelayService : Service() {
 
         fun hasAccess(context: Context): Boolean {
             val expected = ComponentName(context, CalendarNotificationListener::class.java)
-            return Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
-                ?.split(':')?.any { ComponentName.unflattenFromString(it) == expected } == true
+            return notificationListenerGranted(
+                Build.VERSION.SDK_INT,
+                direct = {
+                    context.getSystemService(NotificationManager::class.java)
+                        .isNotificationListenerAccessGranted(expected)
+                },
+                legacy = {
+                    Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
+                        ?.split(':')?.any { ComponentName.unflattenFromString(it) == expected } == true
+                },
+            )
         }
 
         private fun bluetoothPermission(context: Context): Boolean = Build.VERSION.SDK_INT < 31 ||
@@ -940,5 +949,26 @@ class CalendarRelayService : Service() {
             ),
             "callSignals" to RelayCallSignals.snapshot(),
         )
+    }
+}
+
+// The secure-settings mirror can lag behind Android's actual per-service grant.
+// An explicit denial always wins, even if the mirror still lists our listener.
+internal fun notificationListenerGranted(
+    sdk: Int,
+    direct: () -> Boolean,
+    legacy: () -> Boolean,
+): Boolean {
+    if (sdk >= 27) {
+        try {
+            return direct()
+        } catch (_: RuntimeException) {
+            // Some devices cannot query the notification service. Retain the old check.
+        }
+    }
+    return try {
+        legacy()
+    } catch (_: RuntimeException) {
+        false
     }
 }

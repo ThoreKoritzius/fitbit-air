@@ -22,6 +22,7 @@ void main() {
   const channel = DemoController.channel;
   const device = MethodChannel('fitbit_air');
   var access = false;
+  bool? listenerConnected;
   var running = false;
   var bluetoothOn = true;
   bool? readyOverride;
@@ -64,6 +65,7 @@ void main() {
         );
 
     access = false;
+    listenerConnected = null;
     running = false;
     readyOverride = null;
     stopping = false;
@@ -114,7 +116,7 @@ void main() {
                 'setupStep': setupStep,
                 'notificationControlsAllowed': controlsAllowed,
                 'access': access,
-                'connected': access,
+                'connected': listenerConnected ?? access,
                 'running': running,
                 'ready': readyOverride ?? running,
                 'stopping': stopping && running,
@@ -554,7 +556,16 @@ void main() {
       await tap(tester, 'notification-access-settings');
       expect(calls, contains('settings'));
       access = true;
-      await controller.refresh();
+      listenerConnected = false;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      await tester.pump();
+      expect(controller.access, isTrue);
+      expect(find.text('Check notification access'), findsOneWidget);
+      expect(find.byKey(const ValueKey('setup-next')), findsNothing);
+      expect(calls, isNot(contains('start')));
+      listenerConnected = true;
+      await tester.pump(const Duration(seconds: 2));
       await tester.pumpAndSettle();
       await tap(tester, 'setup-next');
       // Suggested apps come first; every other app is one tap away.
