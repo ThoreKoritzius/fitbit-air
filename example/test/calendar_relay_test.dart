@@ -330,7 +330,6 @@ void main() {
                 throw PlatformException(code: 'CALENDAR_RELAY');
               }
               return null;
-            case 'retryNotificationAccess':
             case 'appSettings':
             case 'batterySettings':
             case 'openRepository':
@@ -539,7 +538,10 @@ void main() {
       await tap(tester, 'notification-access-settings');
       await tap(tester, 'notification-access-settings');
       expect(find.textContaining('Search Android Settings'), findsOneWidget);
-      expect(find.text('Check again').hitTestable(), findsOneWidget);
+      expect(
+        find.text('Allow notification access').hitTestable(),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     },
@@ -561,10 +563,11 @@ void main() {
     expect(find.textContaining('Show Air Relay controls'), findsNothing);
     await tap(tester, 'notification-access-settings');
     expect(calls, contains('settings'));
-    expect(find.text('Check again'), findsOneWidget);
-    await tap(tester, 'retry-notification-access');
+    expect(find.textContaining('Already on?'), findsOneWidget);
+    expect(find.textContaining('contacts you pick'), findsOneWidget);
+    expect(find.text('Check again'), findsNothing);
     expect(find.byKey(const ValueKey('setup-next')), findsNothing);
-    expect(calls, contains('retryNotificationAccess'));
+    expect(calls, isNot(contains('retryNotificationAccess')));
     expect(calls, isNot(contains('start')));
     await tester.pumpWidget(const SizedBox());
   });
@@ -594,13 +597,17 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(controller.access, isTrue);
-      expect(find.text('Retry connection'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('retry-notification-access')));
-      await tester.pump();
-      await tester.pump();
-      expect(calls.where((m) => m == 'retryNotificationAccess'), hasLength(1));
-      expect(find.textContaining('Still waiting?'), findsOneWidget);
+      expect(find.text('Waiting for Android'), findsOneWidget);
+      expect(find.text('Retry connection'), findsNothing);
+      await tester.pump(const Duration(seconds: 4));
+      expect(
+        find.textContaining('Turn access off and back on'),
+        findsOneWidget,
+      );
       expect(find.text('Open Android Settings'), findsOneWidget);
+      await tap(tester, 'notification-access-settings');
+      expect(calls.where((m) => m == 'settings'), hasLength(2));
+      expect(calls, isNot(contains('retryNotificationAccess')));
       expect(find.byKey(const ValueKey('setup-next')), findsNothing);
       expect(calls, isNot(contains('start')));
       listenerConnected = true;

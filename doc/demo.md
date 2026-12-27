@@ -40,10 +40,12 @@ step.
 2. **Connect your Air** checks pairing on its own once Bluetooth access is
    allowed and Bluetooth is on; otherwise its button asks for access or opens
    Bluetooth settings (`setup-check-air`, then `setup-next`).
-3. **Allow notifications** shows the Play prominent disclosure
-   (`notification-disclosure`) before `notification-access-settings`, then
-   offers Air Relay's own notification (`setup-notification-controls`, or
-   `setup-skip-controls`).
+3. **Read notifications** shows the privacy disclosure
+   (`notification-disclosure`) before opening Android Settings
+   (`notification-access-settings`). **Waiting for Android** refreshes
+   automatically. If it persists, open Settings and turn notification access
+   off and back on for Air Relay. Once connected, **Notification access on**
+   offers optional controls (`setup-notification-controls` or `setup-skip-controls`).
 4. **What should buzz your Air?** starts with a phone calls switch
    (`setup-calls`, which also asks for the Phone permission), then lists
    installed chat, calendar and mail apps (`setup-app-<package>`). The switch at
@@ -51,8 +53,7 @@ step.
    Setup never turns on every installed app at once. `setup-show-all` reveals
    search and every app. There, *Select all* and *Deselect all*
    (`select-all-apps`, `deselect-all-apps`) change only the apps the search
-   shows, as they do on Rules → Apps. At least one app is still needed to
-   continue.
+   shows, as they do on Rules → Apps. Enable at least one app or incoming calls to continue.
 5. **You're all set** offers an optional test buzz (`setup-test`, then
    `setup-felt` or `setup-did-not-feel`) and finishes with
    `setup-start-relay` (completes setup and starts notifications) or

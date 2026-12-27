@@ -56,7 +56,7 @@ class _RelaySetupPageState extends State<RelaySetupPage> {
       : widget.initialStep;
   bool working = false, controlsRequested = false, skipControls = false;
   bool settingsUnavailable = false;
-  bool openedAccess = false, retriedAccess = false;
+  bool openedAccess = false;
   bool showAllApps = false;
 
   /// Test buzz: null (not sent), 'sent', 'felt' or 'missed'.
@@ -395,16 +395,7 @@ class _RelaySetupPageState extends State<RelaySetupPage> {
       } on PlatformException {
         if (mounted) setState(() => settingsUnavailable = true);
       }
-      if (mounted) {
-        setState(() {
-          openedAccess = true;
-          retriedAccess = false;
-        });
-      }
-    });
-    void retryAccess() => run(() async {
-      await state.retryNotificationAccess();
-      if (mounted) setState(() => retriedAccess = true);
+      if (mounted) setState(() => openedAccess = true);
     });
     final colors = Theme.of(context).colorScheme;
     const manual =
@@ -438,7 +429,7 @@ class _RelaySetupPageState extends State<RelaySetupPage> {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'No internet access. Notification content is never saved or shared. Only recent alert history, saved chat names and keywords stay here.',
+                  'No internet access. Notification content is never saved or shared. Settings, recent alert history, saved chat names, keywords and contacts you pick stay on this phone.',
                 ),
                 TextButton(
                   key: const ValueKey('setup-privacy-policy'),
@@ -454,17 +445,12 @@ class _RelaySetupPageState extends State<RelaySetupPage> {
         ],
         hint: settingsUnavailable
             ? manual
-            : retriedAccess
-            ? 'Still off? Switch access off and on for Air Relay in Settings.'
             : openedAccess
-            ? 'Already allowed access? Tap Check again.'
+            ? 'Already on? Turn access off and back on for Air Relay, then return.'
             : 'In Settings, select Air Relay, allow access, then come back.',
         primary: 'Allow notification access',
         primaryKey: 'notification-access-settings',
         onPrimary: openAccess,
-        secondary: openedAccess ? 'Check again' : null,
-        secondaryKey: 'retry-notification-access',
-        onSecondary: retryAccess,
       );
     }
     if (waiting) {
@@ -475,20 +461,15 @@ class _RelaySetupPageState extends State<RelaySetupPage> {
           const SizedBox(height: 20),
           const _Heading(
             'Waiting for Android',
-            'Access is allowed. Android hasn’t connected Air Relay yet.',
+            'Access is allowed. Air Relay checks again automatically.',
           ),
         ],
         hint: settingsUnavailable
-            ? manual
-            : retriedAccess
-            ? 'Still waiting? Switch access off and on in Settings.'
-            : null,
-        primary: 'Retry connection',
-        primaryKey: 'retry-notification-access',
-        onPrimary: retryAccess,
-        secondary: 'Open Android Settings',
-        secondaryKey: 'notification-access-settings',
-        onSecondary: openAccess,
+            ? 'Search Android Settings for “notification access”. Turn Air Relay off and back on.'
+            : 'Still waiting after a few seconds? Turn access off and back on for Air Relay.',
+        primary: 'Open Android Settings',
+        primaryKey: 'notification-access-settings',
+        onPrimary: openAccess,
       );
     }
     final controls = state.notificationControlsAllowed == true;
