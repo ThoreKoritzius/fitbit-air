@@ -21,4 +21,20 @@ class NotificationListenerGrantTest {
         assertTrue(notificationListenerGranted(35, { throw SecurityException() }, { true }))
         assertFalse(notificationListenerGranted(35, { error("Unavailable") }, { throw SecurityException() }))
     }
+
+    @Test fun retryOnlyRequestsBindingForAnApprovedDisconnectedListener() {
+        var requests = 0
+        for (granted in listOf(false, true)) for (connected in listOf(false, true)) {
+            retryNotificationAccess(granted, connected) {
+                assertTrue(granted)
+                assertFalse(connected)
+                requests++
+            }
+        }
+        assertEquals(1, requests)
+    }
+
+    @Test fun revocationDuringRetryDoesNotCrashSetup() {
+        retryNotificationAccess(true, false) { throw SecurityException() }
+    }
 }
