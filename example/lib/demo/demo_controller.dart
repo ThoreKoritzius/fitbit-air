@@ -1482,11 +1482,6 @@ class DemoController extends ChangeNotifier {
   Future<void> openNotificationControlsSettings() =>
       channel.invokeMethod<void>('notificationControlsSettings');
 
-  Future<void> retryNotificationAccess() async {
-    await channel.invokeMethod<void>('retryNotificationAccess');
-    await refresh(force: true);
-  }
-
   Future<void> openAccessSettings() => channel.invokeMethod<void>('settings');
   Future<void> openBluetoothSettings() =>
       channel.invokeMethod<void>('bluetoothSettings');

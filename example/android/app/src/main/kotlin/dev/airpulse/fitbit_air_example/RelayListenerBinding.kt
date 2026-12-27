@@ -30,13 +30,3 @@ internal class RelayListenerBinding<T : Any> {
         return current != null
     }
 }
-
-// Only on an explicit Retry. A device can revoke the grant during the request.
-internal fun retryNotificationAccess(granted: Boolean, connected: Boolean, rebind: () -> Unit) {
-    if (!granted || connected) return
-    try {
-        rebind()
-    } catch (_: RuntimeException) {
-        // Settings remains available, and Flutter re-reads both grant and binding.
-    }
-}
