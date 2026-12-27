@@ -387,7 +387,6 @@ class _RelaySetupPageState extends State<RelaySetupPage> {
   }
 
   _Page _notifications(BuildContext context, bool blocked) {
-    final access = state.access && state.listenerConnected;
     final waiting = state.access && !state.listenerConnected;
     void openAccess() => run(() async {
       try {
@@ -407,124 +406,121 @@ class _RelaySetupPageState extends State<RelaySetupPage> {
       await state.retryNotificationAccess();
       if (mounted) setState(() => retriedAccess = true);
     });
-    final controls = state.notificationControlsAllowed == true;
-    final needsControls = access && !controls && !skipControls;
     final colors = Theme.of(context).colorScheme;
+    const manual =
+        'Search Android Settings for “notification access” and allow Air Relay.';
+    if (!state.access) {
+      return _Page(
+        body: [
+          const SizedBox(height: 32),
+          Icon(Icons.notifications_outlined, size: 48, color: colors.primary),
+          const SizedBox(height: 20),
+          // Prominent disclosure before Android opens. Keep the optional
+          // controls question separate so there is only one decision here.
+          const _Heading(
+            'Read notifications',
+            'To decide when to buzz, Air Relay reads notifications from all apps (app name, title and text), even in the background.',
+          ),
+          const SizedBox(height: 24),
+          Container(
+            key: const ValueKey('notification-disclosure'),
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+            decoration: BoxDecoration(
+              color: colors.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'On your phone only',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'No internet access. Notification content is never saved or shared. Only recent alert history, saved chat names and keywords stay here.',
+                ),
+                TextButton(
+                  key: const ValueKey('setup-privacy-policy'),
+                  style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                  onPressed: blocked
+                      ? null
+                      : () => run(state.openPrivacyPolicy),
+                  child: const Text('Privacy policy'),
+                ),
+              ],
+            ),
+          ),
+        ],
+        hint: settingsUnavailable
+            ? manual
+            : retriedAccess
+            ? 'Still off? Switch access off and on for Air Relay in Settings.'
+            : openedAccess
+            ? 'Already allowed access? Tap Check again.'
+            : 'In Settings, select Air Relay, allow access, then come back.',
+        primary: 'Allow notification access',
+        primaryKey: 'notification-access-settings',
+        onPrimary: openAccess,
+        secondary: openedAccess ? 'Check again' : null,
+        secondaryKey: 'retry-notification-access',
+        onSecondary: retryAccess,
+      );
+    }
+    if (waiting) {
+      return _Page(
+        body: [
+          const SizedBox(height: 48),
+          Icon(Icons.hourglass_top_rounded, size: 48, color: colors.primary),
+          const SizedBox(height: 20),
+          const _Heading(
+            'Waiting for Android',
+            'Access is allowed. Android hasn’t connected Air Relay yet.',
+          ),
+        ],
+        hint: settingsUnavailable
+            ? manual
+            : retriedAccess
+            ? 'Still waiting? Switch access off and on in Settings.'
+            : null,
+        primary: 'Retry connection',
+        primaryKey: 'retry-notification-access',
+        onPrimary: retryAccess,
+        secondary: 'Open Android Settings',
+        secondaryKey: 'notification-access-settings',
+        onSecondary: openAccess,
+      );
+    }
+    final controls = state.notificationControlsAllowed == true;
+    final needsControls = !controls && !skipControls;
     return _Page(
       body: [
-        // No hero icon here: the disclosure below should be in view right away.
-        const SizedBox(height: 16),
+        const SizedBox(height: 48),
+        Icon(Icons.check_circle_outline, size: 48, color: colors.primary),
+        const SizedBox(height: 20),
         const _Heading(
-          'Notification access',
-          'Air Relay reads notifications to decide when to buzz your Air.',
+          'Notification access on',
+          'Choose which apps buzz your Air next.',
         ),
-        const SizedBox(height: 24),
-        // Play User Data policy: prominent disclosure shown before the
-        // request; tapping the button below is the consent.
-        Container(
-          key: const ValueKey('notification-disclosure'),
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-          decoration: BoxDecoration(
-            color: colors.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'How Air Relay uses your notifications',
-                style: Theme.of(context).textTheme.titleSmall,
+        if (needsControls) ...[
+          const SizedBox(height: 24),
+          const Card(
+            child: ListTile(
+              title: Text('Show Air Relay controls (optional)'),
+              subtitle: Text(
+                'Allow notifications to pause or stop from your notification shade. Buzzes work either way.',
               ),
-              const SizedBox(height: 8),
-              const _Bullet(
-                'Reads the notifications from all apps on this phone, including their app name, title and text, also in the background.',
-              ),
-              const _Bullet(
-                'Uses them only to decide which ones buzz your Air.',
-              ),
-              const _Bullet(
-                'Nothing leaves your phone: no internet access, and notification content is never stored, uploaded or shared.',
-              ),
-              const _Bullet(
-                'Keeps only a short local history (app, time, result and, with Message tone or Keywords, a category) and the chat names and keywords you save.',
-              ),
-              TextButton(
-                key: const ValueKey('setup-privacy-policy'),
-                style: TextButton.styleFrom(padding: EdgeInsets.zero),
-                onPressed: blocked ? null : () => run(state.openPrivacyPolicy),
-                child: const Text('Privacy policy'),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-        _StatusCard(
-          rows: [
-            _Status(
-              'Read notifications from other apps',
-              access
-                  ? 'Allowed'
-                  : state.access
-                  ? 'Allowed. Waiting for Android to connect.'
-                  : 'Required for alerts',
-              access
-                  ? _State.done
-                  : state.access
-                  ? _State.busy
-                  : _State.todo,
             ),
-            _Status(
-              'Show Air Relay controls (optional)',
-              controls
-                  ? 'Allowed'
-                  : skipControls
-                  ? 'Skipped. Pause and stop stay available on Home.'
-                  : 'Pause or stop from your notification shade',
-              controls ? _State.done : _State.optional,
-            ),
-          ],
-        ),
+          ),
+        ],
       ],
-      hint: switch (access) {
-        false when settingsUnavailable =>
-          'Open Settings and search for “notification access”. Allow Air Relay, then come back.',
-        _ when waiting && retriedAccess =>
-          'Still waiting? Turn access off and back on for Air Relay in Settings, then return here.',
-        _ when waiting =>
-          'Access is allowed. Android hasn’t connected Air Relay yet.',
-        false when retriedAccess =>
-          'Access still looks off. In Settings, turn it off and back on for Air Relay, then return here.',
-        false when openedAccess =>
-          'Already enabled access for Air Relay in Settings? Tap Check again.',
-        false =>
-          'In Android Settings, select Air Relay, allow notification access, then come back.',
-        true when needsControls && controlsRequested =>
-          'You can turn on notifications for Air Relay in Settings or skip this step.',
-        true when needsControls =>
-          'Android will ask to show notifications. You can skip this and still get buzzes.',
-        _ => null,
-      },
-      primary: !access
-          ? state.access
-                ? 'Retry connection'
-                : 'Allow notification access'
-          : needsControls
+      primary: needsControls
           ? controlsRequested
                 ? 'Open notification settings'
                 : 'Allow controls'
           : 'Continue',
-      primaryKey: waiting
-          ? 'retry-notification-access'
-          : !access
-          ? 'notification-access-settings'
-          : needsControls
-          ? 'setup-notification-controls'
-          : 'setup-next',
-      onPrimary: waiting
-          ? retryAccess
-          : !access
-          ? openAccess
-          : needsControls
+      primaryKey: needsControls ? 'setup-notification-controls' : 'setup-next',
+      onPrimary: needsControls
           ? () => run(() async {
               if (controlsRequested) {
                 await state.openNotificationControlsSettings();
@@ -534,23 +530,12 @@ class _RelaySetupPageState extends State<RelaySetupPage> {
               }
             })
           : () => go(SetupStep.apps),
-      secondary: waiting
-          ? 'Open Android Settings'
-          : !access && openedAccess
-          ? 'Check again'
-          : needsControls
-          ? 'Not now'
-          : null,
-      secondaryKey: waiting
-          ? 'notification-access-settings'
-          : !access
-          ? 'retry-notification-access'
-          : 'setup-skip-controls',
-      onSecondary: waiting
-          ? openAccess
-          : !access
-          ? retryAccess
-          : () => setState(() => skipControls = true),
+      secondary: needsControls ? 'Not now' : null,
+      secondaryKey: 'setup-skip-controls',
+      onSecondary: () {
+        skipControls = true;
+        go(SetupStep.apps);
+      },
     );
   }
 
@@ -950,23 +935,6 @@ class _Point extends StatelessWidget {
   );
 }
 
-class _Bullet extends StatelessWidget {
-  const _Bullet(this.text);
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 6),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text('•  '),
-        Expanded(child: Text(text)),
-      ],
-    ),
-  );
-}
-
 class _Label extends StatelessWidget {
   const _Label(this.text);
   final String text;
@@ -1030,7 +998,7 @@ class _MoreInRules extends StatelessWidget {
   }
 }
 
-enum _State { done, todo, busy, problem, optional }
+enum _State { done, todo, busy, problem }
 
 class _Status {
   const _Status(this.title, this.subtitle, this.state);
@@ -1057,17 +1025,13 @@ class _StatusCard extends StatelessWidget {
                   dimension: 22,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 ),
-                _State.problem => Icon(
-                  Icons.error_outline,
-                  color: colors.error,
-                ),
-                _State.optional => Icon(
-                  Icons.radio_button_unchecked,
-                  color: colors.outlineVariant,
-                ),
                 _State.todo => Icon(
                   Icons.radio_button_unchecked,
                   color: colors.outline,
+                ),
+                _State.problem => Icon(
+                  Icons.error_outline,
+                  color: colors.error,
                 ),
               },
               title: Text(row.title),

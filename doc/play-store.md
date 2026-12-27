@@ -34,10 +34,10 @@ Data the app *accesses* but does not collect, to explain if asked:
 
 ## Prominent disclosure (User Data policy)
 
-- **What and where:** the setup step "Allow notifications" (after the welcome and "Connect your Air") shows, directly under its heading and before any button, **How Air Relay uses your notifications** before Android's notification-access settings open. It says:
+- The **Read notifications** setup screen shows the disclosure before opening Android Settings. Optional notification controls appear separately after Android connects the listener. The disclosure explains
   - what is read: notifications from all apps, including the app, title and text, also in the background;
   - why: only to decide which ones vibrate the Air;
-  - that nothing is stored, uploaded or shared, and that the app has no internet access;
+  - that notification content is never stored or shared and the app has no internet access;
   - what is kept locally;
   - plus a link to the privacy policy.
 - **Consent:** tapping **Allow notification access** is the affirmative action. Android then shows its own confirmation.

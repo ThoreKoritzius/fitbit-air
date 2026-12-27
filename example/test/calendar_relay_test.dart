@@ -538,7 +538,7 @@ void main() {
       await mount(tester);
       await tap(tester, 'notification-access-settings');
       await tap(tester, 'notification-access-settings');
-      expect(find.textContaining('Open Settings and search'), findsOneWidget);
+      expect(find.textContaining('Search Android Settings'), findsOneWidget);
       expect(find.text('Check again').hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
@@ -553,11 +553,12 @@ void main() {
     await tap(tester, 'notification-access-settings');
     await tester.pumpAndSettle();
     expect(
-      await reveal(tester, find.text('Read notifications from other apps')),
+      await reveal(tester, find.text('Read notifications')),
       findsOneWidget,
     );
     expect(calls, isNot(contains('settings')));
     expect(find.textContaining('select Air Relay'), findsOneWidget);
+    expect(find.textContaining('Show Air Relay controls'), findsNothing);
     await tap(tester, 'notification-access-settings');
     expect(calls, contains('settings'));
     expect(find.text('Check again'), findsOneWidget);
@@ -782,7 +783,6 @@ void main() {
       hasLength(1),
     );
     await tap(tester, 'setup-skip-controls');
-    await tap(tester, 'setup-next');
     expect(controller.notificationControlsAllowed, isFalse);
     expect(
       await reveal(tester, find.byKey(const ValueKey('setup-show-all'))),
@@ -806,7 +806,7 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       await mount(tester);
       expect(
-        await reveal(tester, find.text('Read notifications from other apps')),
+        await reveal(tester, find.text('Read notifications')),
         findsOneWidget,
       );
       expect(find.byKey(const ValueKey('nav-relay')), findsNothing);
