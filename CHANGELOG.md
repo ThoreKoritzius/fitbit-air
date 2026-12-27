@@ -1,5 +1,7 @@
 ## 0.6.2 (Air Relay, unreleased)
 
+- Check notification access directly with Android on 8.1 and later so setup
+  can recognize a grant even when the settings list is out of date.
 - Recheck Android’s connection status when a reconnect event is missed or
   Bluetooth starts before the paired Air is available. The status check opens
   no Bluetooth connection.
