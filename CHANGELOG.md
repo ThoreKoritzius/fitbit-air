@@ -1,5 +1,6 @@
 ## 0.6.2 (Air Relay, unreleased)
 
+- Keep late or repeated handshake errors from delaying an already scheduled retry.
 - Explain required notification access and optional controls separately. Show
   how to restore access in Android Settings if the listener stays disconnected.
 - Check notification access directly with Android on 8.1 and later so setup
