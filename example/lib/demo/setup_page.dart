@@ -55,6 +55,8 @@ class _RelaySetupPageState extends State<RelaySetupPage> {
       ? SetupStep.air
       : widget.initialStep;
   bool working = false, controlsRequested = false, skipControls = false;
+  bool settingsUnavailable = false;
+  bool openedAccess = false, retriedAccess = false;
   bool showAllApps = false;
 
   /// Test buzz: null (not sent), 'sent', 'felt' or 'missed'.
@@ -386,6 +388,25 @@ class _RelaySetupPageState extends State<RelaySetupPage> {
 
   _Page _notifications(BuildContext context, bool blocked) {
     final access = state.access && state.listenerConnected;
+    final waiting = state.access && !state.listenerConnected;
+    void openAccess() => run(() async {
+      try {
+        await state.openAccessSettings();
+        if (mounted) setState(() => settingsUnavailable = false);
+      } on PlatformException {
+        if (mounted) setState(() => settingsUnavailable = true);
+      }
+      if (mounted) {
+        setState(() {
+          openedAccess = true;
+          retriedAccess = false;
+        });
+      }
+    });
+    void retryAccess() => run(() async {
+      await state.retryNotificationAccess();
+      if (mounted) setState(() => retriedAccess = true);
+    });
     final controls = state.notificationControlsAllowed == true;
     final needsControls = access && !controls && !skipControls;
     final colors = Theme.of(context).colorScheme;
@@ -394,8 +415,8 @@ class _RelaySetupPageState extends State<RelaySetupPage> {
         // No hero icon here: the disclosure below should be in view right away.
         const SizedBox(height: 16),
         const _Heading(
-          'Allow notifications',
-          'Air Relay needs to see your notifications to know when to buzz.',
+          'Notification access',
+          'Air Relay reads notifications to decide when to buzz your Air.',
         ),
         const SizedBox(height: 24),
         // Play User Data policy: prominent disclosure shown before the
@@ -440,12 +461,12 @@ class _RelaySetupPageState extends State<RelaySetupPage> {
         _StatusCard(
           rows: [
             _Status(
-              'Read notifications',
+              'Read notifications from other apps',
               access
                   ? 'Allowed'
                   : state.access
-                  ? 'Waiting for Android to connect'
-                  : 'Needed to know when to buzz',
+                  ? 'Allowed. Waiting for Android to connect.'
+                  : 'Required for alerts',
               access
                   ? _State.done
                   : state.access
@@ -453,33 +474,56 @@ class _RelaySetupPageState extends State<RelaySetupPage> {
                   : _State.todo,
             ),
             _Status(
-              'Show Air Relay notifications',
+              'Show Air Relay controls (optional)',
               controls
                   ? 'Allowed'
                   : skipControls
                   ? 'Skipped. Pause and stop stay available on Home.'
-                  : 'Optional: pause and stop from your notification shade',
+                  : 'Pause or stop from your notification shade',
               controls ? _State.done : _State.optional,
             ),
           ],
         ),
       ],
+      hint: switch (access) {
+        false when settingsUnavailable =>
+          'Open Settings and search for “notification access”. Allow Air Relay, then come back.',
+        _ when waiting && retriedAccess =>
+          'Still waiting? Turn access off and back on for Air Relay in Settings, then return here.',
+        _ when waiting =>
+          'Access is allowed. Android hasn’t connected Air Relay yet.',
+        false when retriedAccess =>
+          'Access still looks off. In Settings, turn it off and back on for Air Relay, then return here.',
+        false when openedAccess =>
+          'Already enabled access for Air Relay in Settings? Tap Check again.',
+        false =>
+          'In Android Settings, select Air Relay, allow notification access, then come back.',
+        true when needsControls && controlsRequested =>
+          'You can turn on notifications for Air Relay in Settings or skip this step.',
+        true when needsControls =>
+          'Android will ask to show notifications. You can skip this and still get buzzes.',
+        _ => null,
+      },
       primary: !access
           ? state.access
-                ? 'Check notification access'
+                ? 'Retry connection'
                 : 'Allow notification access'
           : needsControls
           ? controlsRequested
                 ? 'Open notification settings'
-                : 'Allow Air Relay notifications'
+                : 'Allow controls'
           : 'Continue',
-      primaryKey: !access
+      primaryKey: waiting
+          ? 'retry-notification-access'
+          : !access
           ? 'notification-access-settings'
           : needsControls
           ? 'setup-notification-controls'
           : 'setup-next',
-      onPrimary: !access
-          ? () => run(state.openAccessSettings)
+      onPrimary: waiting
+          ? retryAccess
+          : !access
+          ? openAccess
           : needsControls
           ? () => run(() async {
               if (controlsRequested) {
@@ -490,9 +534,23 @@ class _RelaySetupPageState extends State<RelaySetupPage> {
               }
             })
           : () => go(SetupStep.apps),
-      secondary: needsControls ? 'Not now' : null,
-      secondaryKey: 'setup-skip-controls',
-      onSecondary: () => setState(() => skipControls = true),
+      secondary: waiting
+          ? 'Open Android Settings'
+          : !access && openedAccess
+          ? 'Check again'
+          : needsControls
+          ? 'Not now'
+          : null,
+      secondaryKey: waiting
+          ? 'notification-access-settings'
+          : !access
+          ? 'retry-notification-access'
+          : 'setup-skip-controls',
+      onSecondary: waiting
+          ? openAccess
+          : !access
+          ? retryAccess
+          : () => setState(() => skipControls = true),
     );
   }
 

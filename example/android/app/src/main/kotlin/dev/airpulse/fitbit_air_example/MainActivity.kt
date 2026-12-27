@@ -360,6 +360,18 @@ class MainActivity : FlutterActivity() {
                             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                             result.success(null)
                         }
+                        "retryNotificationAccess" -> {
+                            retryNotificationAccess(
+                                granted = CalendarRelayService.hasAccess(this),
+                                connected = CalendarNotificationListener.connected,
+                            ) {
+                                android.service.notification.NotificationListenerService.requestRebind(
+                                    android.content.ComponentName(this, CalendarNotificationListener::class.java)
+                                )
+                            }
+                            // The next status read, never the request, determines readiness.
+                            result.success(null)
+                        }
                         "settings" -> {
                             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                             result.success(null)
