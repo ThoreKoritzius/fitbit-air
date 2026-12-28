@@ -2320,6 +2320,7 @@ internal class FitbitAirClient(
         handoffOutcome?.let { trace.note("channelHandoff", it) }
         handoffOutcome = null
         val closingGatt = gatt
+        if (closingGatt != null) trace.note("connection", if (usingWarmLink) "warm" else "fresh")
         gatt = null
         val closingEndpoint = endpoint
         endpoint = null

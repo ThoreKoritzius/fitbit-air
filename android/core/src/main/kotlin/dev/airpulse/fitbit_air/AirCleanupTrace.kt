@@ -25,6 +25,7 @@ internal class AirCleanupTrace {
 
 /** Shared by UI and worker engines; intentionally limited to this process lifetime. */
 internal object AirTransportDiagnostics {
+    private const val HISTORY_LIMIT = 100
     private val history = ArrayDeque<Map<String, Any>>()
     private val processStartedAtMillis = System.currentTimeMillis()
     private val linkRecoveries = mutableMapOf<String, Int>()
@@ -39,7 +40,7 @@ internal object AirTransportDiagnostics {
 
     @Synchronized
     fun record(operation: String, steps: Map<String, String>) {
-        if (history.size == 16) history.removeFirst()
+        if (history.size >= HISTORY_LIMIT) history.removeFirst()
         history.addLast(mapOf(
             "operation" to operation,
             "completedAtMillis" to System.currentTimeMillis(),
@@ -69,14 +70,25 @@ internal class AirCommandTiming(private val clock: () -> Long) {
     }
 
     private var handshakes = 0
+    private var writes = 0
+    private var acknowledgments = 0
 
     @Synchronized fun mark(stage: Stage) {
-        if (stage == Stage.HANDSHAKE) handshakes++
+        when (stage) {
+            Stage.HANDSHAKE -> handshakes++
+            Stage.POST -> writes++
+            Stage.ACK -> acknowledgments++
+            else -> Unit
+        }
         if (stage !in first) first[stage] = clock() - start
     }
 
     @Synchronized fun appendTo(trace: AirCleanupTrace) {
         if (handshakes > 0) trace.note("handshakeRetries", (handshakes - 1).toString())
+        if (writes > 0) {
+            trace.note("settingsWrites", writes.toString())
+            trace.note("settingsAcks", acknowledgments.toString())
+        }
         first.forEach { (stage, elapsed) -> trace.note(stage.label, elapsed.toString()) }
     }
 }

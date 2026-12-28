@@ -131,12 +131,15 @@ includes queue time and Bluetooth setup. `verified` is a protocol receipt, not
 proof someone felt vibration. A process killed without cleanup can leave a
 `queued` entry without a terminal result; do not infer delivery or replay it.
 
-The last 16 cleanup records in this process can include elapsed milliseconds
+The last 100 cleanup records in this process can include elapsed milliseconds
 from native operation start to link readiness, handshake, secure session,
 first settings write request, handoff and completion. Missing stages stay
 absent. The first request time excludes upstream queueing and does not
 measure physical vibration onset. Retries and later pulses do not replace
-the first recorded milestone.
+the first recorded milestone. `connection` describes the final link (warm or
+fresh). `settingsWrites` and `settingsAcks` count settings requests and
+successful replies, including any strength restoration. A missing reply
+does not establish whether the Air vibrated.
 
 ## Running integration scenarios on a Mac or test machine
 

@@ -372,7 +372,7 @@ to ten seconds for the Bluetooth link to settle. Alerts skip this idle wait.
 ### Diagnose latency
 
 Import `package:fitbit_air/fitbit_air_diagnostics.dart`. The process holds the
-last 16 cleanup records across clients. These contain no device identifiers
+last 100 cleanup records across clients (16 in SDK 0.5.0). These contain no device identifiers
 or payloads. Queue time before a native operation starts is excluded.
 
 ```dart
