@@ -1587,12 +1587,22 @@ internal class FitbitAirClient(
             disposables.add(newStack.stackEventObservable.subscribe({ event ->
                 android.util.Log.d("FitbitAir", "session stack event ${event.javaClass.simpleName}")
             }, { }))
+            val schedule = AirHandshakeDeadline(SystemClock.uptimeMillis())
+            val deadline = Runnable {
+                if (endpoint === coap && !sessionStarted) retryHandshake(activeGatt, device)
+            }
             disposables.add(newStack.dtlsEventObservable.subscribe({ state ->
                 android.util.Log.d("FitbitAir", "session DTLS ${state.state} error=${state.lastError}")
                 if (state.state == TLS_STATE_ERROR && state.lastError == LOST_HANDSHAKE_RACE) {
                     // Google Health answered the Air's handshake too; both stall.
                     // Retry soon instead of waiting for the full stall deadline.
-                    sessionCallbacks.dispatch(coap) { expediteHandshakeRetry(activeGatt, device, coap) }
+                    sessionCallbacks.dispatch(coap) {
+                        if (!sessionStarted && handshakeDeadline === deadline &&
+                            schedule.expedite(SystemClock.uptimeMillis())) {
+                            handler.removeCallbacks(deadline)
+                            handler.postAtTime(deadline, schedule.dueAt)
+                        }
+                    }
                 }
                 sessionCallbacks.dispatch(coap) {
                     if (state.state == TLS_STATE_SESSION && !sessionStarted) {
@@ -1615,11 +1625,8 @@ internal class FitbitAirClient(
                 }
             }, { error -> finishSessionError(coap, "DTLS", error.message ?: "Secure transport failed.") }))
             handshakeAttempts++
-            val deadline = Runnable {
-                if (endpoint === coap && !sessionStarted) retryHandshake(activeGatt, device)
-            }
             handshakeDeadline = deadline
-            handler.postDelayed(deadline, HANDSHAKE_RETRY_MS)
+            handler.postAtTime(deadline, schedule.dueAt)
             sessionRxPackets = 0
             warmSilenceCheck?.let(handler::removeCallbacks)
             // The same silence window guards the warm link and, after it was abandoned for
@@ -1641,16 +1648,6 @@ internal class FitbitAirClient(
         } catch (error: Throwable) {
             finishError("GOLDENGATE", error.message ?: error.toString())
         }
-    }
-
-    private fun expediteHandshakeRetry(activeGatt: BluetoothGatt, device: BluetoothDevice, coap: CoapEndpoint) {
-        if (sessionStarted || endpoint !== coap) return
-        handshakeDeadline?.let(handler::removeCallbacks)
-        val retry = Runnable {
-            if (endpoint === coap && !sessionStarted) retryHandshake(activeGatt, device)
-        }
-        handshakeDeadline = retry
-        handler.postDelayed(retry, LOST_RACE_RETRY_MS)
     }
 
     /**
@@ -2527,7 +2524,6 @@ internal class FitbitAirClient(
         /** Dropped pulses in a row after which the session counts as gone. */
         private const val MAX_RING_DROPS_IN_A_ROW = 3
         private const val HANDOFF_TIMEOUT_MS = 10_000L
-        private const val HANDSHAKE_RETRY_MS = 6_000L
         /** A working link delivers the Air's Gattlink answer within about a second. */
         private const val WARM_SILENCE_MS = 2_000L
         private const val WARM_WATCHDOG_MS = 60_000L
@@ -2586,7 +2582,6 @@ internal class FitbitAirClient(
             else -> CooldownAction.DOWNGRADE
         }
         private const val HOLD_TICK_MS = 100L
-        private const val LOST_RACE_RETRY_MS = 1_500L
         /** DTLS error observed when Google Health answered the same handshake. */
         private const val LOST_HANDSHAKE_RACE = -1
         private const val MAX_HANDSHAKE_ATTEMPTS = 2
