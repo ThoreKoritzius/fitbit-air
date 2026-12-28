@@ -599,6 +599,7 @@ class HapticChangeResult {
 /// Result of [FitbitAir.tap]: one verified pulse.
 class TapResult {
   const TapResult({
+    this.resetObserved = false,
     required this.intensity,
     required this.previousIntensity,
     required this.changed,
@@ -615,9 +616,13 @@ class TapResult {
   final bool changed;
   final bool verified;
 
+  /// The tracker reset was observed during handoff. This does not confirm a sync.
+  final bool resetObserved;
+
   factory TapResult.fromMap(Map<String, Object?> map) {
     final intensity = HapticIntensity.fromWireValue(map['intensity']! as int);
     return TapResult(
+      resetObserved: map['resetObserved'] == true,
       intensity: intensity,
       previousIntensity: map['previousIntensity'] == null
           ? intensity

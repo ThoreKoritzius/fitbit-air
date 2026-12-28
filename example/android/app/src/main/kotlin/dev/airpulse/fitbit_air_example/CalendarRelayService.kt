@@ -687,7 +687,8 @@ class CalendarRelayService : Service() {
             ringingCall?.let { RelayCallSignals.outcome(it.key, "air_${result.stage}${result.errorCode?.let { c -> ":$c" } ?: ""}") }
             saveOutcome("Haptic ${result.stage}${result.errorCode?.let { ": $it" } ?: ""}.")
             val now = System.currentTimeMillis()
-            val next = if (result.skippedBeforeTransport) coalescer.onSkipped(now) else coalescer.onFinished(now)
+            val next = if (result.skippedBeforeTransport) coalescer.onSkipped(now)
+                else coalescer.onFinished(now, result.verifiedHandoff)
             scheduleFollowUp(next, now)
             end()
         }

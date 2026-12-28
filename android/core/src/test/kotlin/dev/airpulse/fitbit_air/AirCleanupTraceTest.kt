@@ -17,7 +17,21 @@ class AirCleanupTraceTest {
         now += 300
         timing.mark(AirCommandTiming.Stage.FINISH)
         timing.appendTo(trace)
-        assertEquals(mapOf("firstWriteMs" to "80", "handoffStartMs" to "880", "transportEndMs" to "1180"), trace.snapshot())
+        assertEquals(mapOf(
+            "firstWriteMs" to "80", "handoffStartMs" to "880", "transportEndMs" to "1180",
+            "settingsWrites" to "2", "settingsAcks" to "0",
+        ), trace.snapshot())
+    }
+
+    @Test fun `a later acknowledged write does not hide an unanswered request`() {
+        val timing = AirCommandTiming { 1L }
+        timing.mark(AirCommandTiming.Stage.POST)
+        timing.mark(AirCommandTiming.Stage.POST)
+        timing.mark(AirCommandTiming.Stage.ACK)
+        val trace = AirCleanupTrace()
+        timing.appendTo(trace)
+        assertEquals("2", trace.snapshot()["settingsWrites"])
+        assertEquals("1", trace.snapshot()["settingsAcks"])
     }
 
     @Test fun `failed disconnect does not prevent close or expose exception text`() {
@@ -39,12 +53,16 @@ class AirCleanupTraceTest {
     }
 
     @Test fun `history is bounded and shared independently of engine ownership`() {
-        repeat(20) { AirTransportDiagnostics.record("PreviewHaptic", mapOf("gattClose" to "returned")) }
+        repeat(105) { AirTransportDiagnostics.record("PreviewHaptic", mapOf("firstWriteMs" to it.toString())) }
         val owner = Any()
         assertTrue(AirTransportLease.tryAcquire(owner))
         try {
             assertEquals(true, AirTransportDiagnostics.snapshot()["appLeaseHeld"])
-            assertEquals(16, (AirTransportDiagnostics.snapshot()["cleanupHistory"] as List<*>).size)
+            val rows = AirTransportDiagnostics.snapshot()["cleanupHistory"] as List<*>
+            assertEquals(100, rows.size)
+            assertEquals((5..104).map { it.toString() }, rows.map {
+                ((it as Map<*, *>)["steps"] as Map<*, *>)["firstWriteMs"]
+            })
         } finally {
             AirTransportLease.release(owner)
         }

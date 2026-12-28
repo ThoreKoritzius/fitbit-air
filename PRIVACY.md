@@ -54,7 +54,9 @@ Air's firmware version. It includes signal check times and error codes,
 without signal strength or Bluetooth addresses. To help with call problems it also lists the phone's
 maker and Android version, the default Phone app, and the last few call
 notifications' app and type, never who called, and only how many callers
-you chose, never their names or numbers. Nothing is sent automatically.
+you chose, never their names or numbers. The report includes timings and
+connection outcomes for up to 100 operations held in memory until the app
+process ends. Nothing is sent automatically.
 
 ## Google Play
 

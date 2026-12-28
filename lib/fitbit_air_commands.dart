@@ -106,7 +106,15 @@ enum AirHapticDispatchStatus {
 }
 
 class AirHapticDispatchResult {
-  const AirHapticDispatchResult(this.status, {this.error, this.attempts = 1});
+  const AirHapticDispatchResult(
+    this.status, {
+    this.error,
+    this.attempts = 1,
+    this.resetObserved = false,
+  });
+
+  /// True only for a tap with a confirmed tracker reset during handoff.
+  final bool resetObserved;
   final AirHapticDispatchStatus status;
   final FitbitAirException? error;
 
@@ -260,6 +268,7 @@ class AirHapticDispatcher {
                 result = AirHapticDispatchResult(
                   outcome.status,
                   error: outcome.error,
+                  resetObserved: outcome.resetObserved,
                   attempts: 1 + retried.attempts,
                 );
               }
@@ -302,6 +311,10 @@ class AirHapticDispatcher {
         if (!tap.verified) {
           throw const FitbitAirException('UNVERIFIED', 'Tap was not verified.');
         }
+        return AirHapticDispatchResult(
+          AirHapticDispatchStatus.completed,
+          resetObserved: tap.resetObserved,
+        );
       } else if (command.kind == AirHapticKind.singlePulse) {
         final change = await FitbitAir.pulse(expiresAt: command.expiresAt);
         if (!change.verified) {

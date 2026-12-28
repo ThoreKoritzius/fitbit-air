@@ -176,6 +176,7 @@ Future<void> airCalendarRelay() async {
       'status': result.status.name,
       'errorCode': result.error?.code,
       'beforeTransport': result.attempts == 0,
+      'resetObserved': result.resetObserved && result.attempts == 1,
     };
   });
   // Commands then reuse an open link: about a second faster per alert.

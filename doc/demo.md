@@ -131,12 +131,15 @@ includes queue time and Bluetooth setup. `verified` is a protocol receipt, not
 proof someone felt vibration. A process killed without cleanup can leave a
 `queued` entry without a terminal result; do not infer delivery or replay it.
 
-The last 16 cleanup records in this process can include elapsed milliseconds
+The last 100 cleanup records in this process can include elapsed milliseconds
 from native operation start to link readiness, handshake, secure session,
 first settings write request, handoff and completion. Missing stages stay
 absent. The first request time excludes upstream queueing and does not
 measure physical vibration onset. Retries and later pulses do not replace
-the first recorded milestone.
+the first recorded milestone. `connection` describes the final link (warm or
+fresh). `settingsWrites` and `settingsAcks` count settings requests and
+successful replies, including any strength restoration. A missing reply
+does not establish whether the Air vibrated.
 
 ## Running integration scenarios on a Mac or test machine
 
@@ -448,8 +451,13 @@ uses the app rule, subject to the selected-chat allowlist. Choosing or forgettin
 chats and capture still requires a stopped relay; app and vibration edits apply
 to new alerts while running. In-flight commands keep their captured preset.
 
-Ordinary alerts wait 12 seconds after a completed command to give Google Health
-time to sync. The first alert on an idle relay starts immediately. A follow-up combines
+The first alert on an idle relay starts immediately. After a standalone
+notification tap succeeds on its first dispatch attempt and the tracker
+resets during handoff, the first follow-up can start after 8 seconds.
+Queued follow-ups, calls, previews, retries and uncertain handoffs leave
+the full 12 seconds for Google Health. Calls still bypass the timer.
+An observed reset does not guarantee Google Health has finished syncing.
+The relay still checks the channel for sync traffic. A follow-up combines
 fresh alerts, preferring chat-specific presets over app presets and the newest
 match for equal specificity. It does not send a vibration for each merged
 notification. Muted or restricted-out alerts cannot win a burst. Stop, pause
