@@ -5,6 +5,58 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RelayCoalescerTest {
+    @Test fun receiptWithoutResetKeepsFullGapEvenOnSuccess() {
+        for (reset in listOf(null, false, "true", true)) {
+            val result = RelayWorkerResult.decode(mapOf("status" to "completed", "resetObserved" to reset))
+            val c = RelayCoalescer()
+            c.onAlert("first", 0)
+            c.onAlert("second", 10)
+            assertEquals(if (reset == true) 8_100L else 12_100L, c.onFinished(100, result.verifiedHandoff))
+        }
+        assertFalse(RelayWorkerResult.decode(mapOf("status" to "failed", "resetObserved" to true)).verifiedHandoff)
+    }
+
+    @Test fun onlyFirstVerifiedNotificationShortensAnActiveBurst() {
+        val c = RelayCoalescer()
+        c.onAlert("first", 0)
+        c.onAlert("queued", 50)
+        assertEquals(8_100L, c.onFinished(100, verifiedHandoff = true))
+        assertEquals(listOf("queued"), c.takeFollowUp())
+        c.onAlert("third", 8_150)
+        assertEquals(20_200L, c.onFinished(8_200, verifiedHandoff = true))
+    }
+
+    @Test fun anEarlyDirectFollowUpCannotStartAnotherShortWindow() {
+        val c = RelayCoalescer()
+        c.onAlert("first", 0)
+        c.onFinished(100, verifiedHandoff = true)
+        assertEquals(Decision.DispatchNow, c.onAlert("second", 8_100))
+        c.onFinished(8_500, verifiedHandoff = true)
+        assertEquals(Decision.Merged(20_500), c.onAlert("third", 16_500))
+    }
+
+    @Test fun skippedCallKeepsTheOriginalWindowAndRealCallsRestoreTheFullGap() {
+        val c = RelayCoalescer()
+        c.onAlert("first", 0)
+        c.onFinished(100, verifiedHandoff = true)
+        assertEquals(Decision.Merged(8_100), c.onAlert("queued", 500))
+        assertEquals(Decision.Merged(600), c.onAlert("ended", 600, call = true))
+        assertEquals(listOf("ended"), c.takeFollowUp())
+        assertEquals(8_100L, c.onSkipped(620))
+        assertEquals(Decision.Merged(700), c.onAlert("call", 700, call = true))
+        assertEquals(listOf("call"), c.takeFollowUp())
+        assertEquals(13_000L, c.onFinished(1_000, verifiedHandoff = true))
+    }
+
+    @Test fun neitherVerifiedPreviewNorDirectCallShortensTheGap() {
+        for (call in listOf(false, true)) {
+            val c = RelayCoalescer()
+            if (call) c.onAlert("call", 0, call = true) else c.startPreview()
+            c.onFinished(100, verifiedHandoff = true)
+            assertEquals(Decision.Merged(12_100), c.onAlert("next", 101))
+        }
+    }
+
     @Test fun previewSkipsIdleCooldownButProtectsRealAlerts() {
         val c = RelayCoalescer()
         assertTrue(c.startPreview())

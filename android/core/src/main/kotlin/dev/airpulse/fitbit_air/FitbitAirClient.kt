@@ -2151,10 +2151,11 @@ internal class FitbitAirClient(
             Operation.ReadBattery -> capabilities.recordBattery()
             else -> Unit
         }
+        val tap = activeOperation is Operation.Tap
         activeOperation = null
-        handOffTrackerChannel {
+        handOffTrackerChannel { resetObserved ->
             pendingResult = null
-            reply.success(value)
+            reply.success(if (tap) value + ("resetObserved" to resetObserved) else value)
         }
     }
 
@@ -2189,7 +2190,7 @@ internal class FitbitAirClient(
             closeTransport()
             reportError()
         } else {
-            handOffTrackerChannel(reportError)
+            handOffTrackerChannel { reportError() }
         }
     }
 
@@ -2205,12 +2206,12 @@ internal class FitbitAirClient(
      * complete the handshake alone.
      */
     @SuppressLint("MissingPermission")
-    private fun handOffTrackerChannel(done: () -> Unit) {
+    private fun handOffTrackerChannel(done: (Boolean) -> Unit) {
         val activeGatt = gatt
         val device = activeGatt?.device
         if (activeGatt == null || device == null || stack == null || txCharacteristic == null) {
             closeTransport()
-            done()
+            done(false)
             return
         }
         timing?.mark(AirCommandTiming.Stage.HANDOFF)
@@ -2290,7 +2291,7 @@ internal class FitbitAirClient(
         handoff = null
         handoffOutcome = outcome
         closeTransport()
-        pending.done()
+        pending.done(outcome == "reset_observed")
     }
 
     /** Refuses every identity, so the Air's next handshake fails and it resets the link. */
@@ -2298,7 +2299,7 @@ internal class FitbitAirClient(
         override fun resolveKey(nodeKey: NodeKey<*>, keyId: ByteArray): ByteArray? = null
     }
 
-    private class Handoff(val done: () -> Unit) {
+    private class Handoff(val done: (Boolean) -> Unit) {
         @Volatile var muted = false
         var deadline: Runnable? = null
     }

@@ -53,6 +53,31 @@ void main() {
     });
   }
 
+  test('only an explicit reset confirms the handoff for that tap', () async {
+    final dispatcher = AirHapticDispatcher(minimumInterval: Duration.zero);
+    var index = 0;
+    for (final reset in [true, null, false, 'true']) {
+      messenger.setMockMethodCallHandler(
+        channel,
+        (_) async => {
+          'intensity': 2,
+          'verified': true,
+          'resetObserved': ?reset,
+        },
+      );
+      final result = await dispatcher.submit(
+        AirHapticCommand(
+          id: 'reset-${index++}',
+          expiresAt: clock.now().add(const Duration(minutes: 1)),
+          kind: AirHapticKind.tap,
+        ),
+      );
+      expect(result.status, AirHapticDispatchStatus.completed);
+      expect(result.resetObserved, reset == true);
+    }
+    dispatcher.close();
+  });
+
   for (final count in [3, 4]) {
     test(
       'a $count-pulse pattern uses one tap operation with its original deadline',

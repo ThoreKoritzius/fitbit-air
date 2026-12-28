@@ -79,6 +79,7 @@ internal data class RelayWorkerResult(
     val stage: String,
     val errorCode: String?,
     val skippedBeforeTransport: Boolean = false,
+    val verifiedHandoff: Boolean = false,
 ) {
     companion object {
         fun decode(result: Any?): RelayWorkerResult {
@@ -95,7 +96,11 @@ internal data class RelayWorkerResult(
             val code = (map["errorCode"] as? String)?.takeIf { it.matches(Regex("[A-Z0-9_]{1,64}")) }
             // A native expiry can still involve a handshake. Only a confirmed
             // pre-dispatch skip can bypass the post-session cooldown.
-            return RelayWorkerResult(stage, code, stage == "expired" && map["beforeTransport"] == true)
+            return RelayWorkerResult(
+                stage, code,
+                skippedBeforeTransport = stage == "expired" && map["beforeTransport"] == true,
+                verifiedHandoff = stage == "verified" && map["resetObserved"] == true,
+            )
         }
     }
 }

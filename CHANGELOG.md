@@ -1,5 +1,6 @@
 ## 0.6.2 (Air Relay, unreleased)
 
+- Shorten the first notification follow-up from 12 to 8 seconds after a verified standalone tap and confirmed tracker reset.
 - Keep the last 100 transport records in memory for troubleshooting, with no change to stored alert history.
 - Keep late or repeated handshake errors from delaying an already scheduled retry.
 - Explain required notification access and optional controls separately. Show

@@ -451,8 +451,13 @@ uses the app rule, subject to the selected-chat allowlist. Choosing or forgettin
 chats and capture still requires a stopped relay; app and vibration edits apply
 to new alerts while running. In-flight commands keep their captured preset.
 
-Ordinary alerts wait 12 seconds after a completed command to give Google Health
-time to sync. The first alert on an idle relay starts immediately. A follow-up combines
+The first alert on an idle relay starts immediately. After a standalone
+notification tap succeeds on its first dispatch attempt and the tracker
+resets during handoff, the first follow-up can start after 8 seconds.
+Queued follow-ups, calls, previews, retries and uncertain handoffs leave
+the full 12 seconds for Google Health. Calls still bypass the timer.
+An observed reset does not guarantee Google Health has finished syncing.
+The relay still checks the channel for sync traffic. A follow-up combines
 fresh alerts, preferring chat-specific presets over app presets and the newest
 match for equal specificity. It does not send a vibration for each merged
 notification. Muted or restricted-out alerts cannot win a burst. Stop, pause
