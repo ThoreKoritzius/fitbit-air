@@ -1,11 +1,13 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-/// A small Android bridge for directly controlling a paired Fitbit Air.
+/// A Flutter bridge for directly controlling a paired Fitbit Air.
 ///
-/// The Air must already be paired to this Android phone in Google Health.
+/// The Air must already be paired to this phone in Google Health.
 /// This package does not use the retired Fitbit Web API or Google Health cloud
-/// APIs. Wrist-tap detection is not yet implemented.
+/// APIs. The experimental iOS backend requires a connected Air. See
+/// doc/ios-prototype.md for its supported operations.
+/// Wrist-tap detection is not yet implemented.
 class FitbitAir {
   FitbitAir._();
 
@@ -58,21 +60,28 @@ class FitbitAir {
   /// Omit [deviceId] to use the paired Air, or select an advertised sensor.
   /// Cancel the subscription to release Bluetooth before sending a haptic.
   static Stream<AirHeartRate> watchHeartRate({String? deviceId}) =>
-      _heartRateChannel
-          .receiveBroadcastStream({'deviceId': deviceId})
-          .map(
-            (value) =>
-                AirHeartRate.fromMap(Map<String, Object?>.from(value as Map)),
-          )
-          .handleError((Object error) {
-            if (error is PlatformException) {
-              throw FitbitAirException(
-                error.code,
-                error.message ?? 'Heart-rate stream failed.',
-              );
-            }
-            throw error;
-          });
+      defaultTargetPlatform == TargetPlatform.iOS
+      ? Stream.error(
+          const FitbitAirException(
+            'UNSUPPORTED',
+            'This stream is unavailable on iOS.',
+          ),
+        )
+      : _heartRateChannel
+            .receiveBroadcastStream({'deviceId': deviceId})
+            .map(
+              (value) =>
+                  AirHeartRate.fromMap(Map<String, Object?>.from(value as Map)),
+            )
+            .handleError((Object error) {
+              if (error is PlatformException) {
+                throw FitbitAirException(
+                  error.code,
+                  error.message ?? 'Heart-rate stream failed.',
+                );
+              }
+              throw error;
+            });
 
   /// Whether the Air's Bluetooth link is currently up.
   ///
@@ -122,14 +131,21 @@ class FitbitAir {
   /// Signal strength is affected by walls, bodies and phone orientation and is
   /// not a calibrated distance measurement or direction.
   static Stream<AirFinderReading> watchProximity() =>
-      const EventChannel('fitbit_air/finder')
-          .receiveBroadcastStream()
-          .map(
-            (value) => AirFinderReading.fromMap(
-              Map<String, Object?>.from(value as Map),
-            ),
-          )
-          .handleError(_streamError('Finder failed.'));
+      defaultTargetPlatform == TargetPlatform.iOS
+      ? Stream.error(
+          const FitbitAirException(
+            'UNSUPPORTED',
+            'This stream is unavailable on iOS.',
+          ),
+        )
+      : const EventChannel('fitbit_air/finder')
+            .receiveBroadcastStream()
+            .map(
+              (value) => AirFinderReading.fromMap(
+                Map<String, Object?>.from(value as Map),
+              ),
+            )
+            .handleError(_streamError('Finder failed.'));
 
   /// Keeps a listen-only Bluetooth link to the Air open while [enabled].
   ///
@@ -743,6 +759,7 @@ enum AirFailureKind {
     'AIR_NO_REPLY' ||
     'HAPTIC_UNCONFIRMED' ||
     'GATT_NOT_ESTABLISHED' ||
+    'GATT_READ' ||
     'GATT_CONNECT' ||
     'GATT_DISCOVERY' ||
     'GATT_DISCONNECTED' ||
@@ -760,10 +777,12 @@ enum AirFailureKind {
     'BATTERY_TIMEOUT' ||
     'LINK_RESET' => temporary,
     'AIR_NOT_FOUND' ||
+    'BLUETOOTH_UNAVAILABLE' ||
     'BLUETOOTH_OFF' ||
     'BLUETOOTH_PERMISSION' ||
     'NO_ACTIVITY' ||
     'HEART_RATE_UNAVAILABLE' => setup,
+    'UNSUPPORTED' ||
     'NATIVE_UNAVAILABLE' ||
     'GOLDENGATE' ||
     'GOLDENGATE_TX' ||
@@ -786,7 +805,7 @@ enum AirFailureKind {
   };
 }
 
-/// A device or transport error returned by the native Android implementation.
+/// A device or transport error returned by the native implementation.
 class FitbitAirException implements Exception {
   const FitbitAirException(this.code, this.message);
 

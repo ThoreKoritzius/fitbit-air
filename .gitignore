@@ -36,3 +36,6 @@ migrate_working_dir/
 /android/local.properties
 /example/android/local.properties
 /android/core/build/
+
+# Local iOS transport build
+/ios/Frameworks/

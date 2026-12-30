@@ -1,5 +1,5 @@
 name: fitbit_air
-description: Experimental Android Bluetooth access to Fitbit Air, including haptics, live heart rate, device information, and diagnostics.
+description: Experimental Fitbit Air Bluetooth access for Android and iOS, including haptics, device information and diagnostics.
 version: 0.5.0
 homepage: https://github.com/ThoreKoritzius/fitbit-air
 repository: https://github.com/ThoreKoritzius/fitbit-air
@@ -37,4 +37,6 @@ flutter:
     platforms:
       android:
         package: dev.airpulse.fitbit_air
+        pluginClass: FitbitAirPlugin
+      ios:
         pluginClass: FitbitAirPlugin

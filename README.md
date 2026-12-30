@@ -115,6 +115,13 @@ air.tap { result ->
 See the [core library guide](android/core/README.md) for the notification
 dispatcher, the warm link and what is not available yet.
 
+## iOS prototype
+
+Try the [iPhone demo and Flutter plugin](doc/ios-prototype.md) from this
+checkout. It supports 1–4 taps, strength controls, signal and device checks,
+and a Shortcuts action. Physical iPhone testing is still needed. The published
+0.5.0 package is Android-only.
+
 ## Architecture
 
 The Dart API keeps Bluetooth and Fitbit's private transport details behind the
@@ -410,7 +417,7 @@ is a transport event. Check Google Health itself for the sync result.
 | Battery | `readBattery()`: level matched Google Health's percentage exactly; voltage in mV; charger flag verified on and off the charger |
 | Heart rate | Standard BLE readings and continuous updates verified; requires an active Google Health sharing session |
 | Google Health coexistence | Commands wait while Google Health is transferring and end with a channel handoff, so it resynchronizes immediately instead of after a ~60 s watchdog reconnect. In 8 vibrations sent during Google Health syncs, all 8 syncs completed |
-| iOS | Not implemented |
+| iOS | [Experimental subset and testing guide](doc/ios-prototype.md) |
 | Non-arm64 Android | Bundled for armeabi-v7a and x86_64; untested on hardware |
 
 The Google Health implementation contains a `GET liveactivity` resource with
