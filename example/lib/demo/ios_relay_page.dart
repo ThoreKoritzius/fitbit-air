@@ -18,6 +18,37 @@ class _IosRelayPageState extends State<IosRelayPage> {
   static const _platform = MethodChannel('fitbit_air');
   int _tab = 0;
   bool _sending = false;
+  int _pulses = 1;
+  bool _checking = false;
+  String? _deviceError;
+  int? _signal;
+  AirDeviceInfo? _info;
+  HapticIntensity? _strength;
+
+  Future<void> _check(Future<void> Function() action) async {
+    if (_checking || _sending) return;
+    setState(() {
+      _checking = true;
+      _deviceError = null;
+    });
+    try {
+      await action();
+    } on FitbitAirException catch (error) {
+      _deviceError = '${error.message} (${error.code})';
+    } on MissingPluginException {
+      _deviceError = 'This build is missing the iOS plugin.';
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
+  }
+
+  Future<void> _refresh() => _check(() async {
+    _signal = null;
+    _info = null;
+    _strength = null;
+    _signal = await FitbitAir.readSignalStrength();
+    if (mounted) _info = await FitbitAir.readDeviceInfo();
+  });
   bool? _shortcutsAvailable;
   String? _result;
   bool _verified = false;
@@ -51,13 +82,18 @@ class _IosRelayPageState extends State<IosRelayPage> {
     String feedback;
     bool verified = false;
     try {
-      final result = await FitbitAir.tap();
+      final result = await FitbitAir.tap(
+        pulses: _pulses,
+        expiresAt: DateTime.now().add(const Duration(seconds: 30)),
+      );
       verified = result.verified;
       feedback = verified
-          ? 'Vibration verified'
+          ? result.resetObserved
+                ? 'Air confirmed the command and reset.'
+                : 'Command confirmed. Check sync in Google Health.'
           : 'The Air did not confirm the vibration.';
     } on FitbitAirException catch (error) {
-      feedback = error.message;
+      feedback = '${error.message} (${error.code})';
     } on MissingPluginException {
       feedback = 'The Fitbit connection is unavailable in this build.';
     }
@@ -140,18 +176,34 @@ class _IosRelayPageState extends State<IosRelayPage> {
               const SizedBox(height: 16),
               Text('Fitbit Air', style: theme.textTheme.titleSmall),
               const SizedBox(height: 6),
-              Text('Notification relay', style: theme.textTheme.headlineSmall),
+              Text('Test your Air', style: theme.textTheme.headlineSmall),
               const SizedBox(height: 8),
               Text(
-                'Use Shortcuts to send selected iPhone alerts to your Air.',
+                'Sync in Google Health first. Then choose a pulse count to try.',
                 textAlign: TextAlign.center,
                 style: theme.textTheme.bodyMedium,
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 16),
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  for (var count = 1; count <= 4; count++)
+                    ChoiceChip(
+                      label: Text('$count'),
+                      showCheckmark: false,
+                      selected: _pulses == count,
+                      onSelected: _sending || _checking
+                          ? null
+                          : (_) => setState(() => _pulses = count),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 16),
               SizedBox(
                 width: double.infinity,
                 child: FilledButton.icon(
-                  onPressed: _sending ? null : _tap,
+                  onPressed: _sending || _checking ? null : _tap,
                   icon: const Icon(Icons.vibration),
                   label: Text(_sending ? 'Sending…' : 'Test vibration'),
                 ),
@@ -171,8 +223,12 @@ class _IosRelayPageState extends State<IosRelayPage> {
       Card(
         child: ListTile(
           leading: const Icon(Icons.tune),
-          title: const Text('Notification rules'),
-          subtitle: const Text('Set up iPhone alerts in Shortcuts'),
+          title: const Text('Shortcuts'),
+          subtitle: Text(
+            _shortcutsAvailable == true
+                ? 'Set up notification rules'
+                : 'Automate a vibration',
+          ),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => setState(() => _tab = 1),
         ),
@@ -195,66 +251,124 @@ class _IosRelayPageState extends State<IosRelayPage> {
             ),
             const SizedBox(height: 8),
             if (_shortcutsAvailable == false)
-              const Text('Notification automations require iOS 27.')
+              const Text(
+                'Search for Tap Fitbit Air in Shortcuts. Notification triggers require iOS 27.',
+              )
             else ...[
               const Text(
                 '1. In Shortcuts, go to Automation and add a Notification trigger.\n\n'
                 '2. Pick the app and any words you want to match. Choose Run Immediately.\n\n'
-                '3. Add the Tap Fitbit Air action.',
-              ),
-              const SizedBox(height: 16),
-              FilledButton.tonalIcon(
-                onPressed: _shortcutsAvailable == true ? _openShortcuts : null,
-                icon: const Icon(Icons.open_in_new),
-                label: const Text('Open Shortcuts'),
+                '3. Add Tap Fitbit Air and choose 1–4 pulses.',
               ),
             ],
+            const SizedBox(height: 16),
+            FilledButton.tonalIcon(
+              onPressed: _openShortcuts,
+              icon: const Icon(Icons.open_in_new),
+              label: const Text('Open Shortcuts'),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Shortcuts manages your rules. Air Relay receives only the pulse count.',
+            ),
           ],
         ),
       ),
     ),
   ];
 
-  List<Widget> _device(BuildContext context) => [
-    Text('Device', style: Theme.of(context).textTheme.headlineMedium),
-    const SizedBox(height: 16),
-    Card(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const StatusEmblem(level: StatusLevel.idle, size: 56),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Text(
-                    'Fitbit Air',
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
+  List<Widget> _device(BuildContext context) {
+    final busy = _checking || _sending;
+    return [
+      Text('Device', style: Theme.of(context).textTheme.headlineMedium),
+      const SizedBox(height: 16),
+      Card(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Fitbit Air', style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 8),
+              Text(
+                _signal == null
+                    ? 'Sync in Google Health, then check your Air.'
+                    : 'Last signal   $_signal dBm',
+              ),
+              if (_info?.firmware case final firmware?)
+                Text('Firmware   $firmware'),
+              if (_info != null)
+                Text(
+                  _info!.batteryPercent == null
+                      ? 'Check battery in Google Health.'
+                      : 'Battery   ${_info!.batteryPercent}%',
                 ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            const Text(
-              'Pair your Air in Google Health, let a sync finish, then use '
-              'Test vibration to check the connection.',
-            ),
-            const SizedBox(height: 16),
-            OutlinedButton.icon(
-              onPressed: _sending
-                  ? null
-                  : () {
-                      setState(() => _tab = 0);
-                      _tap();
-                    },
-              icon: const Icon(Icons.vibration),
-              label: const Text('Test vibration'),
-            ),
-          ],
+              const SizedBox(height: 12),
+              FilledButton.tonalIcon(
+                onPressed: busy ? null : _refresh,
+                icon: const Icon(Icons.bluetooth_searching),
+                label: const Text('Check device'),
+              ),
+            ],
+          ),
         ),
       ),
-    ),
-  ];
+      const SizedBox(height: 12),
+      Card(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Vibration strength',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 8),
+              if (_strength == null)
+                OutlinedButton(
+                  onPressed: busy
+                      ? null
+                      : () => _check(() async {
+                          _strength = await FitbitAir.getHapticIntensity();
+                        }),
+                  child: const Text('Read strength'),
+                )
+              else ...[
+                const Text(
+                  'Changes are saved on your Air and may cause a buzz.',
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final level in HapticIntensity.values)
+                      ChoiceChip(
+                        label: Text(
+                          level == HapticIntensity.low ? 'Low' : 'High',
+                        ),
+                        selected: _strength == level,
+                        onSelected: busy || level == _strength
+                            ? null
+                            : (_) => _check(() async {
+                                _strength = null;
+                                final change =
+                                    await FitbitAir.setHapticIntensity(level);
+                                if (change.verified) {
+                                  _strength = change.currentIntensity;
+                                }
+                              }),
+                      ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      if (_checking) const LinearProgressIndicator(),
+      if (_deviceError case final error?)
+        Semantics(liveRegion: true, child: Text(error)),
+    ];
+  }
 }

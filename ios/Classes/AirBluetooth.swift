@@ -20,7 +20,7 @@ final class AirBluetooth: NSObject,
     @preconcurrency CBCentralManagerDelegate, @preconcurrency CBPeripheralDelegate {
     static let shared = AirBluetooth()
 
-    private static let service = CBUUID(string: "ABBAFF00-E56A-484C-B832-8B17CF6CBFE8")
+    nonisolated static var service: CBUUID { CBUUID(string: "ABBAFF00-E56A-484C-B832-8B17CF6CBFE8") }
     private static let txID = CBUUID(string: "ABBAFF01-E56A-484C-B832-8B17CF6CBFE8")
     private static let rxID = CBUUID(string: "ABBAFF02-E56A-484C-B832-8B17CF6CBFE8")
     private static let probe: [UInt8] = [10, 1, 1]
@@ -34,39 +34,86 @@ final class AirBluetooth: NSObject,
     private var busy = false
     private var session: OpaquePointer?
 
-    func tap(intensity: Int?) async throws -> (previous: Int, current: Int) {
-        guard !busy else { throw AirFailure("BUSY", "A Fitbit Air command is running.") }
-        guard intensity == nil || intensity == 2 || intensity == 3 else {
-            throw AirFailure("INVALID_ARGUMENT", "Choose low or high vibration strength.")
-        }
-        busy = true
-        defer { cleanUp() }
+    private enum Mode { case settings, signal, info }
+    private var mode = Mode.settings
+    private var rssi: Int?
+    private var info: [String: Any] = [:]
+    private var discovering = Set<CBUUID>()
+    private var reading = Set<CBUUID>()
+    private var cancelled = false
+    private static let fields = [
+        CBUUID(string: "2A26"): "firmware", CBUUID(string: "2A24"): "model",
+        CBUUID(string: "2A27"): "hardware", CBUUID(string: "2A29"): "manufacturer",
+        CBUUID(string: "2A19"): "batteryPercent"
+    ]
+
+    func cancel() { if busy { cancelled = true } }
+
+    private func ready() async throws {
         _ = central
         try await wait(seconds: 3, error: AirFailure("BLUETOOTH_UNAVAILABLE", "Bluetooth is not ready.")) {
             if self.central.state == .unknown || self.central.state == .resetting { return false }
+            if self.central.state == .unsupported {
+                throw AirFailure("BLUETOOTH_UNAVAILABLE", "Bluetooth is unavailable on this device.")
+            }
             if self.central.state == .unauthorized {
                 throw AirFailure("BLUETOOTH_PERMISSION", "Allow Bluetooth access for this app.")
             }
             guard self.central.state == .poweredOn else {
-                throw AirFailure("BLUETOOTH_UNAVAILABLE", "Turn on Bluetooth.")
+                throw AirFailure("BLUETOOTH_OFF", "Turn on Bluetooth.")
             }
             return true
         }
+    }
 
-        // iOS doesn't expose Android's bonded-device list. Use only a single
-        // named tracker already on the system link, such as during Health sync.
-        let connected = central.retrieveConnectedPeripherals(withServices: [Self.service])
+    nonisolated static func trackers(on central: CBCentralManager) -> [CBPeripheral] {
+        central.retrieveConnectedPeripherals(withServices: [Self.service])
             .filter { $0.name?.localizedCaseInsensitiveContains("Fitbit Air") == true }
+    }
+
+    func connected() async throws -> Bool {
+        try await ready()
+        return Self.trackers(on: central).count == 1
+    }
+
+    private func connect(_ mode: Mode) async throws {
+        self.mode = mode
+        try await ready()
+        let connected = Self.trackers(on: central)
         guard connected.count == 1, let device = connected.first else {
             throw AirFailure("AIR_NOT_FOUND", "Sync one Fitbit Air in Google Health, then try again.")
         }
         peripheral = device
         device.delegate = self
-        if device.state == .connected {
-            device.discoverServices([Self.service])
-        } else {
-            central.connect(device)
+        central.connect(device)
+    }
+
+    // Standard reads never subscribe to the shared Fitbit transport.
+    func inspect(signal: Bool) async throws -> [String: Any] {
+        guard !busy else { throw AirFailure("BUSY", "A Fitbit Air command is running.") }
+        busy = true
+        defer { cleanUp() }
+        try await connect(signal ? .signal : .info)
+        try await wait(seconds: 9, error: AirFailure("GATT_READ", "The Air did not answer the device check.")) {
+            if self.cancelled { throw AirFailure("CANCELLED", "Device check cancelled.") }
+            return signal ? self.rssi != nil : self.info["services"] != nil &&
+                self.discovering.isEmpty && self.reading.isEmpty
         }
+        if let rssi { return ["rssi": rssi] }
+        info["services"] = (peripheral?.services ?? []).map { service in
+            ["uuid": service.uuid.uuidString, "characteristics": (service.characteristics ?? []).map {
+                ["uuid": $0.uuid.uuidString, "properties": Int($0.properties.rawValue)] as [String: Any]
+            }] as [String: Any]
+        }
+        return info
+    }
+
+    func settings(_ command: AirCommand) async throws -> [String: Any] {
+        try command.checkDeadline()
+        guard !busy else { throw AirFailure("BUSY", "A Fitbit Air command is running.") }
+        busy = true
+        defer { cleanUp() }
+        try await connect(.settings)
         try await wait(seconds: 8, error: AirFailure("GATT_CONNECT", "The Fitbit Air did not connect.")) {
             self.subscribed && self.tx != nil
         }
@@ -77,49 +124,65 @@ final class AirBluetooth: NSObject,
         try await wait(seconds: 5, error: AirFailure("BUSY", "Wait for Google Health sync to finish.")) {
             ProcessInfo.processInfo.systemUptime - max(observationStarted, self.lastTrackerPacketAt) >= 0.8
         }
+        try command.checkDeadline()
+        if cancelled { throw AirFailure("CANCELLED", "Command cancelled.") }
         try openSession(handoff: false)
-        let result: Result<(previous: Int, current: Int), Error>
+        let result: Result<[String: Any], Error>
         do {
             try await wait(seconds: 8, error: AirFailure("HANDSHAKE_TIMEOUT", "The Air did not open a secure session.")) {
                 guard let session = self.session else { return false }
                 return air_session_ready(session)
             }
             let original = try await readIntensity()
-            let target = intensity ?? original
-            let write = target == original
-                ? entry(original == 2 ? 3 : 2) + entry(original)
-                : entry(target)
-
-            // An unanswered write may have executed. Read back before choosing
-            // whether to restore, and never retry the tap itself.
-            let acknowledged = (try? await request(write: true, payload: write)) != nil
-            let verified = try? await readIntensity()
-            guard verified == target, acknowledged || target != original else {
-                if verified != original && target != original {
-                    _ = try? await request(write: true, payload: entry(original))
-                    guard (try? await readIntensity()) == original else {
-                        throw AirFailure("HAPTIC_TAP_FAILED", "Could not verify restoration of the original strength.")
-                    }
+            let target = command.method == "pulse" ? (original == 2 ? 3 : 2) : (command.intensity ?? original)
+            if command.method != "getHapticIntensity" &&
+                (command.method != "setHapticIntensity" || target != original) {
+                try await command.perform {
+                    if self.cancelled { throw AirFailure("CANCELLED", "Vibration cancelled.") }
+                    try await self.writeTap(original: original, target: target)
                 }
-                throw AirFailure("HAPTIC_TAP_FAILED", "The Air did not confirm the requested strength.")
             }
-            // A strength-preserving tap requires both a write acknowledgement
-            // and read-back, since the intensity by itself cannot prove a tap ran.
-            result = .success((original, target))
+            result = .success(["intensity": target, "currentIntensity": target,
+                               "previousIntensity": original, "changed": original != target,
+                               "verified": true, "pulses": command.pulses,
+                               "originalIntensity": original, "restored": original == target])
         } catch {
             result = .failure(error)
         }
 
         // Finish the handoff before letting CoreBluetooth release our link.
         closeSession()
+        var reset = false
         if failure == nil {
-            try openSession(handoff: true)
-            try await wait(seconds: 8, error: AirFailure("HANDOFF_TIMEOUT", "Google Health handoff was not confirmed.")) {
-                guard let session = self.session else { return false }
-                return air_session_reset_observed(session)
+            do {
+                try openSession(handoff: true)
+                try await wait(seconds: 8, error: AirFailure("HANDOFF_TIMEOUT", "Reset not confirmed.")) {
+                    guard let session = self.session else { return false }
+                    return air_session_reset_observed(session)
+                }
+                reset = true
+            } catch {
+                // Preserve the actual write outcome. Never replay a verified tap.
             }
         }
-        return try result.get()
+        var values = try result.get()
+        values["resetObserved"] = reset
+        return values
+    }
+
+    private func writeTap(original: Int, target: Int) async throws {
+        let write = target == original ? entry(original == 2 ? 3 : 2) + entry(original) : entry(target)
+        let acknowledged = (try? await request(write: true, payload: write)) != nil
+        let verified = try? await readIntensity()
+        guard verified == target, acknowledged || target != original else {
+            if verified != original && target != original {
+                _ = try? await request(write: true, payload: entry(original))
+                guard (try? await readIntensity()) == original else {
+                    throw AirFailure("HAPTIC_TAP_FAILED", "Could not verify the original strength.")
+                }
+            }
+            throw AirFailure("HAPTIC_TAP_FAILED", "The Air did not confirm the requested strength.")
+        }
     }
 
     private func openSession(handoff: Bool) throws {
@@ -152,6 +215,11 @@ final class AirBluetooth: NSObject,
         subscribed = false
         lastTrackerPacketAt = 0
         failure = nil
+        rssi = nil
+        info = [:]
+        discovering.removeAll()
+        reading.removeAll()
+        cancelled = false
         busy = false
     }
 
@@ -211,7 +279,20 @@ final class AirBluetooth: NSObject,
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         guard peripheral === self.peripheral else { return }
-        peripheral.discoverServices([Self.service])
+        switch mode {
+        case .signal: peripheral.readRSSI()
+        case .info: peripheral.discoverServices([CBUUID(string: "180A"), CBUUID(string: "180F")])
+        case .settings: peripheral.discoverServices([Self.service])
+        }
+    }
+
+    func peripheral(_ peripheral: CBPeripheral, didReadRSSI RSSI: NSNumber, error: Error?) {
+        guard peripheral === self.peripheral, mode == .signal else { return }
+        guard error == nil, (-127...20).contains(RSSI.intValue) else {
+            failure = AirFailure("GATT_READ", "Signal unavailable. Try again after syncing.")
+            return
+        }
+        rssi = RSSI.intValue
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
@@ -226,7 +307,15 @@ final class AirBluetooth: NSObject,
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         guard peripheral === self.peripheral else { return }
-        guard error == nil, let service = peripheral.services?.first(where: { $0.uuid == Self.service }) else {
+        if mode == .info, error == nil {
+            info = ["name": peripheral.name ?? "Fitbit Air", "services": []]
+            for service in peripheral.services ?? [] where ["180A", "180F"].contains(service.uuid.uuidString) {
+                discovering.insert(service.uuid)
+                peripheral.discoverCharacteristics(Array(Self.fields.keys), for: service)
+            }
+            return
+        }
+        guard mode == .settings, error == nil, let service = peripheral.services?.first(where: { $0.uuid == Self.service }) else {
             failure = AirFailure("GATT_CONNECT", "The Fitbit service is unavailable.")
             return
         }
@@ -235,7 +324,15 @@ final class AirBluetooth: NSObject,
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
         guard peripheral === self.peripheral else { return }
-        guard error == nil, let tx = service.characteristics?.first(where: { $0.uuid == Self.txID }),
+        if mode == .info {
+            discovering.remove(service.uuid)
+            guard error == nil else { info["serviceError"] = "Discovery failed"; return }
+            for field in service.characteristics ?? [] where Self.fields[field.uuid] != nil && field.properties.contains(.read) {
+                if reading.insert(field.uuid).inserted { peripheral.readValue(for: field) }
+            }
+            return
+        }
+        guard mode == .settings, error == nil, let tx = service.characteristics?.first(where: { $0.uuid == Self.txID }),
               tx.properties.contains(.writeWithoutResponse),
               let rx = service.characteristics?.first(where: { $0.uuid == Self.rxID }) else {
             failure = AirFailure("GATT_CONNECT", "The Fitbit service has unsupported characteristics.")
@@ -252,7 +349,17 @@ final class AirBluetooth: NSObject,
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
-        guard peripheral === self.peripheral, error == nil, characteristic.uuid == Self.rxID,
+        guard peripheral === self.peripheral else { return }
+        if mode == .info, reading.remove(characteristic.uuid) != nil, let key = Self.fields[characteristic.uuid] {
+            guard error == nil, let data = characteristic.value else { info[key + "Error"] = "Read failed"; return }
+            if key == "batteryPercent" {
+                if data.count == 1, let level = data.first, level <= 100 { info[key] = Int(level) }
+            } else {
+                info[key] = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .controlCharacters)
+            }
+            return
+        }
+        guard mode == .settings, error == nil, characteristic.uuid == Self.rxID,
               let packet = characteristic.value else { return }
         lastTrackerPacketAt = ProcessInfo.processInfo.systemUptime
         guard let session else { return }

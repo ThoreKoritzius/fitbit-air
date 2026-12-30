@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name             = 'fitbit_air'
-  s.version          = '0.2.1'
+  s.version          = '0.5.0'
   s.summary          = 'Experimental CoreBluetooth haptics for Fitbit Air.'
   s.homepage         = 'https://github.com/ThoreKoritzius/fitbit-air'
   s.license          = { :type => 'MIT', :file => '../LICENSE' }

@@ -1,60 +1,103 @@
-# iOS haptics prototype
+# Air Relay for iPhone
 
-This branch adds an experimental iOS implementation of `FitbitAir.tap()`.
-The generated iOS runner uses the same Flutter entry point, app icon, theme,
-and Home, Rules, and Device navigation as the Android example. On iOS, Rules
-guides the user through Shortcuts and the **Tap Fitbit Air** action.
+**Experimental.** We need a physical iPhone and Fitbit Air to verify discovery,
+vibration, handoff to Google Health and locked-screen automation. This code is
+in [PR #23](https://github.com/ThoreKoritzius/fitbit-air/pull/23). Use a local
+checkout for iOS. The published Flutter package 0.5.0 is Android-only.
 
-The native implementation uses CoreBluetooth and the same pinned upstream
-Golden Gate core as Android. It looks for a single Fitbit Air already
-connected at the system level, such as shortly after a Google Health sync. It opens
-a bounded session, sends a single tap, reads the setting back, and attempts
-to hand the tracker channel back to Google Health. The app does not import
-AirBuzz code or read notification text. See [third-party notices](../THIRD_PARTY_NOTICES.md).
+## Run the demo
 
-## Build locally
-
-Use macOS, Xcode 27, Flutter, CocoaPods, CMake, and Python 3. From the repository
-root:
+Use a Mac with Xcode 27, Flutter (tested with the CocoaPods integration), CocoaPods,
+CMake, Git and Python 3. Connect an iPhone running iOS 16 or newer.
 
 ```sh
+git clone --branch codex/ios-haptics-prototype https://github.com/ThoreKoritzius/fitbit-air.git
+cd fitbit-air
 python3 tool/ios/build.py
 python3 tool/ios/probe.py build/air-relay-ios
 cd build/air-relay-ios
+flutter build ios --debug --no-codesign
+open ios/Runner.xcworkspace
+```
+
+In Xcode select **Runner → Signing & Capabilities**, choose your team and
+use a unique bundle identifier. Select your iPhone and press Run. The host
+copies the example at generation time. Use a fresh destination after updates.
+
+Home tests a vibration. Device checks signal, reports available firmware and
+battery data and offers a separate strength control. Changing strength persists
+on the tracker. Rules explains how to add **Tap Fitbit Air** in Shortcuts.
+On iOS 27 try a [notification automation](https://support.apple.com/guide/shortcuts/add-automations-apdfbdbd7123/ios).
+Shortcuts chooses the trigger and passes a pulse count. Air Relay has no
+notification inbox or always-running Android relay service on iOS.
+
+## Help verify with hardware
+
+1. Pair in Google Health, finish a sync, allow Bluetooth in Air Relay and use
+   **Check device**. If discovery fails, retry immediately after a sync.
+2. Read the strength. Try 1, 2, 3 and 4 pulses separately. Count what you feel.
+   Check the strength again. A verified command cannot confirm a physical buzz.
+3. Return to Google Health and confirm a new sync completes. Test again after
+   leaving the phone idle, during a sync and once the Air reconnects. A busy
+   response during a sync is expected. Stop if Health cannot recover.
+4. Run the action in Shortcuts, then try a notification trigger with the
+   phone locked. Check pulse count and sync again.
+
+Please [comment on #23](https://github.com/ThoreKoritzius/fitbit-air/pull/23)
+with the following details. Omit health data, notification text, device IDs
+and personal information.
+
+```text
+Commit / iPhone model / iOS version / Air firmware
+Device check and error code, if any
+Expected and felt pulses / strength before and after
+Google Health sync before and after / recovery after idle
+Manual Shortcut / locked automation / any delay or duplicate
+```
+
+## Flutter SDK
+
+Build the XCFramework with the first Python command above. It compiles the
+pinned Golden Gate source for device arm64 and simulator arm64/x86_64.
+See [third-party notices](../THIRD_PARTY_NOTICES.md). Use a local path
+dependency on the checkout, an iOS 16+ deployment target and CocoaPods.
+Add `NSBluetoothAlwaysUsageDescription` to the host Info.plist. The demo
+generator also configures bluetooth-central and the Shortcuts action.
+
+```dart
+final signal = await FitbitAir.readSignalStrength();
+final result = await FitbitAir.tap(
+  pulses: 2,
+  expiresAt: DateTime.now().add(const Duration(seconds: 30)),
+);
+```
+
+| Operation | iOS behavior |
+| --- | --- |
+| isAirConnected, watchConnection | Observe one named Air already connected via CoreBluetooth. No pairing list. |
+| readSignalStrength, readDeviceInfo | RSSI and available standard device fields. No settings session. |
+| readBattery | Standard BLE battery level if exposed. Otherwise check Google Health. |
+| tap, vibrate, pulse, get/setHapticIntensity | A bounded settings session. Tap supports 1–4 pulses. Pulse toggles strength persistently. |
+| cancelOperation | Stops pending work before another pulse. Verification and handoff may still finish. |
+| currentCapabilities | Unknown until iOS hardware evidence is available. Static firmware evidence comes from Android. |
+| Ring, Finder, heart rate, warm link, pairing query and explicit target selection | Unsupported on this branch. |
+
+Keep just one connected Air. The plugin waits for a quiet channel before
+starting a secure session. A reset observation is separate from the command
+result and does not prove a successful Google Health sync. Avoid retrying an
+uncertain write or an incomplete pattern.
+
+## Simulator checks
+
+From the generated host directory, use an available iPhone simulator ID from
+`xcrun simctl list devices available`.
+
+```sh
 flutter build ios --simulator --debug
+xcodebuild test -workspace ios/Runner.xcworkspace -scheme Runner \
+  -destination 'platform=iOS Simulator,id=SIMULATOR_UUID'
 flutter build ios --release --no-codesign
 ```
 
-The first command builds the ignored `ios/Frameworks/AirGoldenGate.xcframework`
-from pinned public source, with an arm64 device slice and arm64/x86_64 simulator
-slices. Build it before installing dependencies in a Flutter iOS app that uses
-this local checkout. Host apps must provide a Bluetooth usage description.
-The runner generator supplies it and includes the Shortcuts action.
-
-The simulator can launch Air Relay and check that the native transport starts
-and closes, and that calling tap reports Bluetooth or device unavailability.
-After the simulator build, run the generated host's tests with Xcode's
-**Product → Test** or from the generated host directory:
-
-```sh
-xcodebuild test -workspace ios/Runner.xcworkspace -scheme Runner \
-  -destination 'platform=iOS Simulator,id=SIMULATOR_UUID'
-```
-
-Actual Fitbit vibration and Google Health sync require an iPhone.
-
-## Test on an iPhone
-
-1. Pair the Fitbit Air in Google Health. Let a sync finish, open Air Relay, allow
-   Bluetooth access, and tap **Test vibration**. Confirm that you feel one
-   pulse and that the app reports success.
-2. Open Google Health again and confirm that it can sync. If Air Relay cannot
-   find the Air, verify that it is connected in Health and retry.
-3. On iOS 27, run **Tap Fitbit Air** from Shortcuts. If that works, create
-   a **Notification** automation for one app, choose **Run Immediately**,
-   and add the action. Send a new notification while the iPhone is locked.
-   Confirm that the band vibrates and Google Health can still sync.
-
-The iOS backend currently implements tap only. Find my Air, battery readings,
-and Android-specific relay filters are unavailable on iOS. Device discovery, locked-screen execution,
-and the tracker handoff still need validation on real hardware.
+These check the build, native transport lifecycle, unavailable-device handling,
+pattern sequencing and expiry. The simulator cannot verify Fitbit radio traffic.

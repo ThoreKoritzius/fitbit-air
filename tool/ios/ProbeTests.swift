@@ -13,6 +13,7 @@ final class RunnerTests: XCTestCase {
         }
     }
 
+    #if targetEnvironment(simulator)
     @MainActor
     func testTapReportsUnavailableWithoutHardware() async {
         do {
@@ -26,4 +27,38 @@ final class RunnerTests: XCTestCase {
             )
         }
     }
+    #endif
 }
+
+#if targetEnvironment(simulator)
+@testable import fitbit_air
+
+final class PatternTests: XCTestCase {
+    @MainActor
+    func testPattern() async throws {
+        var count = 0
+        try await AirCommand(pulses: 4).perform { count += 1 }
+        XCTAssertEqual(count, 4)
+        XCTAssertThrowsError(try AirCommand(pulses: 5))
+        XCTAssertThrowsError(try AirCommand(intensity: 3, pulses: 2))
+    }
+
+    @MainActor
+    func testExpiredAndPartialCommandsNeverReplay() async throws {
+        var count = 0
+        do {
+            try await AirCommand(deadline: 1).perform { count += 1 }
+            XCTFail("Expired command ran")
+        } catch let error as AirFailure { XCTAssertEqual(error.code, "COMMAND_EXPIRED") }
+        XCTAssertEqual(count, 0)
+        do {
+            try await AirCommand(pulses: 4).perform {
+                count += 1
+                if count == 2 { throw AirFailure("UNCERTAIN", "No acknowledgement") }
+            }
+            XCTFail("Partial pattern succeeded")
+        } catch let error as AirFailure { XCTAssertEqual(error.code, "UNCERTAIN") }
+        XCTAssertEqual(count, 2)
+    }
+}
+#endif

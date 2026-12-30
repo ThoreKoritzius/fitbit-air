@@ -1,19 +1,22 @@
 import AppIntents
 import fitbit_air
 
-@available(iOS 27.0, *)
+@available(iOS 16.0, *)
 struct TapFitbitAirIntent: AppIntent {
     static let title: LocalizedStringResource = "Tap Fitbit Air"
-    static let description = IntentDescription("Send a single vibration to your connected Fitbit Air.")
+    static let description = IntentDescription("Send one to four taps to your connected Fitbit Air.")
     static let openAppWhenRun = false
 
+    @Parameter(title: "Pulses", default: 1, inclusiveRange: (1, 4))
+    var pulses: Int
+
     func perform() async throws -> some IntentResult {
-        try await FitbitAirIOS.tap()
+        try await FitbitAirIOS.tap(pulses: pulses)
         return .result()
     }
 }
 
-@available(iOS 27.0, *)
+@available(iOS 16.0, *)
 struct FitbitAirProbeShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
