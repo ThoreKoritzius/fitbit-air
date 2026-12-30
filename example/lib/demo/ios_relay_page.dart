@@ -339,7 +339,7 @@ class _IosRelayPageState extends State<IosRelayPage> {
               const Text(
                 '1. In Shortcuts, go to Automation and add a Notification trigger.\n\n'
                 '2. Pick the app and any words you want to match. Choose Run Immediately.\n\n'
-                '3. Add Tap Fitbit Air and choose 1–4 pulses.',
+                '3. Choose Tap Fitbit Air for 1–4 pulses or Ring Fitbit Air for 1–15 seconds.',
               ),
             ],
             const SizedBox(height: 16),
@@ -350,7 +350,7 @@ class _IosRelayPageState extends State<IosRelayPage> {
             ),
             const SizedBox(height: 12),
             const Text(
-              'Shortcuts manages your rules. Air Relay receives only the pulse count.',
+              'Shortcuts manages your rules. Air Relay receives only the pulse count or duration.',
             ),
           ],
         ),

@@ -6,11 +6,15 @@ test -f "$app/Frameworks/App.framework/App"
 test -f "$app/Frameworks/fitbit_air.framework/fitbit_air"
 test ! -e "$app/embedded.mobileprovision"
 xcrun lipo -verify_arch arm64 "$app/Runner"
-grep -aq TapFitbitAirIntent "$app/Metadata.appintents/extract.actionsdata"
+for intent in TapFitbitAirIntent RingFitbitAirIntent StopFitbitAirIntent; do
+  grep -aq "$intent" "$app/Metadata.appintents/extract.actionsdata"
+done
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/Payload"
 ditto --noextattr --norsrc "$app" "$stage/Payload/Runner.app"
+# Some Flutter builds stage App.framework with the binary at mode 0644.
+chmod 755 "$stage/Payload/Runner.app/Frameworks/App.framework/App"
 name=air-relay-iphone-unsigned.ipa
 (cd "$stage" && zip -q -r -y "$name" Payload)
 mkdir -p build/unsigned

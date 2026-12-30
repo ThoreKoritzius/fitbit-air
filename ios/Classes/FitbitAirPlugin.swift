@@ -75,4 +75,19 @@ public enum FitbitAirIOS {
     public static func tap(pulses: Int = 1) async throws {
         _ = try await AirBluetooth.shared.settings(AirCommand(pulses: pulses))
     }
+
+    public static func ring(seconds: Int) async throws {
+        guard (1...15).contains(seconds) else {
+            throw AirFailure("INVALID_DURATION", "Choose 1 to 15 seconds.")
+        }
+        let ring = try AirRing(gapMillis: 700, maxMillis: seconds * 1000, pulses: nil)
+        let result = try await AirBluetooth.shared.settings(AirCommand("ring"), ring: ring)
+        guard (result["pulses"] as? Int ?? 0) > 0 else {
+            throw AirFailure("HAPTIC_UNCONFIRMED", "No pulses were confirmed.")
+        }
+    }
+
+    public static func stopRing() {
+        AirBluetooth.shared.stopRing()
+    }
 }

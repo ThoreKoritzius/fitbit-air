@@ -41,11 +41,13 @@ copies the example at generation time. Use a fresh destination after updates.
 Home offers 1–4 pulses or **Ring for 15 seconds**. Tap **Stop ringing** to end
 early. Leaving Home or hiding the demo also requests a stop. A pulse already
 in progress can finish. Google Health may need to wait until the ring ends.
-This is a manual test, independent of the Shortcuts action. Device checks signal, reports available firmware and
+Shortcuts also offers **Ring Fitbit Air** for 1–15 seconds and **Stop Ringing
+Fitbit Air**. These actions require testing on an iPhone. They do not detect
+incoming calls by themselves. Device checks signal, reports available firmware and
 battery data and offers a separate strength control. Changing strength persists
 on the tracker. Rules explains how to add **Tap Fitbit Air** in Shortcuts.
 On iOS 27 try a [notification automation](https://support.apple.com/guide/shortcuts/add-automations-apdfbdbd7123/ios).
-Shortcuts chooses the trigger and passes a pulse count. Air Relay has no
+Shortcuts chooses the trigger and passes a pulse count or duration. Air Relay has no
 notification inbox or always-running Android relay service on iOS.
 
 ## Help verify with hardware
