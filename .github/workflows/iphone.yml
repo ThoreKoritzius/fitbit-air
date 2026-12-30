@@ -1,0 +1,53 @@
+name: iPhone demo
+on:
+  pull_request:
+    paths:
+      - 'ios/**'
+      - 'tool/ios/**'
+      - 'tool/native/build.py'
+      - 'example/lib/demo/ios_relay_page.dart'
+      - '.github/workflows/iphone.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  iphone:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.8'
+          channel: stable
+          cache: true
+      - name: Build transport and generate the example
+        run: |
+          python3 tool/ios/build.py
+          python3 tool/ios/probe.py build/air-relay-ios
+      - name: Run simulator tests
+        working-directory: build/air-relay-ios
+        run: |
+          flutter build ios --simulator --debug
+          id=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          print(next(d["udid"] for runtime in reversed(sorted(devices))
+                     if "iOS-" in runtime for d in devices[runtime] if d["name"].startswith("iPhone")))')
+          xcodebuild test -workspace ios/Runner.xcworkspace -scheme Runner \
+            -destination "platform=iOS Simulator,id=$id" -parallel-testing-enabled NO
+      - name: Package demo for personal signing
+        working-directory: build/air-relay-ios
+        run: |
+          flutter build ios --release --no-codesign
+          bash ../../tool/ios/package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: air-relay-iphone-unsigned
+          path: build/air-relay-ios/build/unsigned/
+          if-no-files-found: error
+          retention-days: 30
