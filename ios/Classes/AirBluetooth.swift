@@ -47,6 +47,9 @@ final class AirBluetooth: NSObject,
         CBUUID(string: "2A19"): "batteryPercent"
     ]
 
+    private var ringing = false
+    func stopRing() { if ringing { cancelled = true } }
+
     func cancel() { if busy { cancelled = true } }
 
     private func ready() async throws {
@@ -108,11 +111,12 @@ final class AirBluetooth: NSObject,
         return info
     }
 
-    func settings(_ command: AirCommand) async throws -> [String: Any] {
+    func settings(_ command: AirCommand, ring: AirRing? = nil) async throws -> [String: Any] {
         try command.checkDeadline()
         guard !busy else { throw AirFailure("BUSY", "A Fitbit Air command is running.") }
         busy = true
         defer { cleanUp() }
+        ringing = ring != nil
         try await connect(.settings)
         try await wait(seconds: 8, error: AirFailure("GATT_CONNECT", "The Fitbit Air did not connect.")) {
             self.subscribed && self.tx != nil
@@ -135,17 +139,34 @@ final class AirBluetooth: NSObject,
             }
             let original = try await readIntensity()
             let target = command.method == "pulse" ? (original == 2 ? 3 : 2) : (command.intensity ?? original)
-            if command.method != "getHapticIntensity" &&
-                (command.method != "setHapticIntensity" || target != original) {
-                try await command.perform {
-                    if self.cancelled { throw AirFailure("CANCELLED", "Vibration cancelled.") }
-                    try await self.writeTap(original: original, target: target)
+            if let ring {
+                let body = entry(target == 2 ? 3 : 2) + entry(target)
+                let (count, restored) = try await ring.run(stopped: { self.cancelled }, poll: {
+                    if let failure = self.failure { throw failure }
+                    if let session = self.session { air_session_poll(session) }
+                }, post: {
+                    _ = try await self.request(write: true, payload: body)
+                }, restore: {
+                    guard self.failure == nil else { return false }
+                    if target != original {
+                        _ = try? await self.request(write: true, payload: self.entry(original))
+                    }
+                    return (try? await self.readIntensity()) == original
+                })
+                result = .success(["pulses": count, "restored": restored])
+            } else {
+                if command.method != "getHapticIntensity" &&
+                    (command.method != "setHapticIntensity" || target != original) {
+                    try await command.perform {
+                        if self.cancelled { throw AirFailure("CANCELLED", "Vibration cancelled.") }
+                        try await self.writeTap(original: original, target: target)
+                    }
                 }
+                result = .success(["intensity": target, "currentIntensity": target,
+                                   "previousIntensity": original, "changed": original != target,
+                                   "verified": true, "pulses": command.pulses,
+                                   "originalIntensity": original, "restored": original == target])
             }
-            result = .success(["intensity": target, "currentIntensity": target,
-                               "previousIntensity": original, "changed": original != target,
-                               "verified": true, "pulses": command.pulses,
-                               "originalIntensity": original, "restored": original == target])
         } catch {
             result = .failure(error)
         }
@@ -219,6 +240,7 @@ final class AirBluetooth: NSObject,
         info = [:]
         discovering.removeAll()
         reading.removeAll()
+        ringing = false
         cancelled = false
         busy = false
     }
@@ -226,6 +248,9 @@ final class AirBluetooth: NSObject,
     private func wait(seconds: TimeInterval, error: AirFailure, until: () throws -> Bool) async throws {
         let deadline = ProcessInfo.processInfo.systemUptime + seconds
         repeat {
+            if ringing && cancelled && session == nil {
+                throw AirFailure("CANCELLED", "Ringing stopped.")
+            }
             if let failure { throw failure }
             if let session { air_session_poll(session) }
             if try until() { return }

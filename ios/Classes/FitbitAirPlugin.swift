@@ -32,6 +32,15 @@ public final class FitbitAirPlugin: NSObject, FlutterPlugin {
                                                  pulses: args["pulses"] as? Int ?? 1,
                                                  deadline: (args["expiresAtMillis"] as? NSNumber)?.int64Value)
                     result(try await air.settings(command))
+                case "ring":
+                    let ring = try AirRing(gapMillis: args["gapMillis"] as? Int ?? 700,
+                                           maxMillis: args["maxMillis"] as? Int ?? 45000,
+                                           pulses: args["pulses"] as? Int)
+                    let command = try AirCommand("ring", intensity: args["intensity"] as? Int)
+                    result(try await air.settings(command, ring: ring))
+                case "stopRing":
+                    air.stopRing()
+                    result(nil)
                 case "cancelOperation":
                     air.cancel()
                     result(nil)

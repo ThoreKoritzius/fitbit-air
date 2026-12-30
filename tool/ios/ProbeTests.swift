@@ -62,3 +62,56 @@ final class PatternTests: XCTestCase {
     }
 }
 #endif
+
+#if targetEnvironment(simulator)
+final class RingTests: XCTestCase {
+    @MainActor
+    func testStopBeforeFirstAndDuringGap() async throws {
+        let ring = try AirRing(gapMillis: 5000, maxMillis: 45000, pulses: nil)
+        let empty = try await ring.run(stopped: { true }, poll: {}, post: { XCTFail() }, restore: { XCTFail(); return false })
+        XCTAssertEqual(empty.0, 0)
+        var sent = 0, restored = 0
+        var stop = false
+        let result = try await ring.run(stopped: { stop }, poll: { stop = sent > 0 },
+                                        post: { sent += 1 }, restore: { restored += 1; return true })
+        XCTAssertEqual(sent, 1)
+        XCTAssertEqual(result.0, 1)
+        XCTAssertEqual(restored, 1)
+        XCTAssertTrue(result.1)
+    }
+
+    @MainActor
+    func testDropsAreNotReplayedAndFailuresStillRestore() async throws {
+        var sent = 0, restored = 0
+        let pattern = try AirRing(gapMillis: 250, maxMillis: 5000, pulses: 2)
+        let result = try await pattern.run(stopped: { false }, poll: {}, post: {
+            sent += 1
+            if sent == 1 { throw AirFailure("HAPTIC_TAP_FAILED", "Lost") }
+        }, restore: { false })
+        XCTAssertEqual(sent, 2)
+        XCTAssertEqual(result.0, 1)
+        XCTAssertFalse(result.1)
+        let ring = try AirRing(gapMillis: 250, maxMillis: 5000, pulses: nil)
+        sent = 0
+        do {
+            _ = try await ring.run(stopped: { false }, poll: {}, post: {
+                sent += 1
+                throw AirFailure("HAPTIC_TAP_FAILED", "Lost")
+            }, restore: { restored += 1; return true })
+            XCTFail("Three unanswered writes must stop the ring")
+        } catch let error as AirFailure { XCTAssertEqual(error.code, "HAPTIC_UNCONFIRMED") }
+        XCTAssertEqual(sent, 3)
+        XCTAssertEqual(restored, 1)
+    }
+
+    @MainActor
+    func testDeadlineAndBounds() async throws {
+        XCTAssertThrowsError(try AirRing(gapMillis: 249, maxMillis: 1000, pulses: 1))
+        XCTAssertThrowsError(try AirRing(gapMillis: 250, maxMillis: 300001, pulses: 1))
+        XCTAssertThrowsError(try AirRing(gapMillis: 250, maxMillis: 1000, pulses: 101))
+        let ring = try AirRing(gapMillis: 5000, maxMillis: 1000, pulses: nil)
+        let result = try await ring.run(stopped: { false }, poll: {}, post: {}, restore: { true })
+        XCTAssertEqual(result.0, 1)
+    }
+}
+#endif

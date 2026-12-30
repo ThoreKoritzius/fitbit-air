@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fitbit_air_example/main.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,12 +8,18 @@ void main() {
   const channel = MethodChannel('fitbit_air');
   final calls = <MethodCall>[];
   bool fail = false;
+  late Completer<Map<String, Object>> ring;
   setUp(() {
     fail = false;
     calls.clear();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
           calls.add(call);
+          if (call.method == 'ring') return await ring.future;
+          if (call.method == 'stopRing') {
+            ring.complete({'pulses': 6, 'restored': true});
+            return null;
+          }
           return switch (call.method) {
             'iosNotificationAutomation' || 'openIosShortcuts' => true,
             'tap' => {
@@ -98,5 +106,22 @@ void main() {
     await tester.tap(find.text('High'));
     await tester.pumpAndSettle();
     expect(calls.last.arguments['intensity'], 3);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  testWidgets('long ring uses one bounded session and can be stopped', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const DemoApp());
+    await tester.pumpAndSettle();
+    ring = Completer<Map<String, Object>>();
+    await tester.tap(find.text('Ring for 15 seconds'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(calls.last.method, 'ring');
+    expect(calls.last.arguments['maxMillis'], 15000);
+    await tester.tap(find.text('Stop ringing'));
+    await tester.pumpAndSettle();
+    expect(calls.last.method, 'stopRing');
+    expect(find.text('6 pulses confirmed.'), findsOneWidget);
+    expect(find.text('Ring for 15 seconds'), findsOneWidget);
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 }

@@ -19,6 +19,62 @@ class _IosRelayPageState extends State<IosRelayPage> {
   int _tab = 0;
   bool _sending = false;
   int _pulses = 1;
+  bool _ringing = false;
+  bool _stopping = false;
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    if (_ringing) FitbitAir.stopRing().catchError((Object _) {});
+    super.dispose();
+  }
+
+  Future<void> _stopRing() async {
+    if (!_ringing || _stopping) return;
+    setState(() => _stopping = true);
+    try {
+      await FitbitAir.stopRing();
+    } on FitbitAirException catch (error) {
+      if (mounted && _ringing) {
+        setState(() {
+          _stopping = false;
+          _result = error.message;
+        });
+      }
+    }
+  }
+
+  Future<void> _ring() async {
+    setState(() {
+      _sending = _ringing = true;
+      _verified = false;
+      _result = null;
+    });
+    String feedback;
+    bool verified = false;
+    try {
+      final result = await FitbitAir.ring(maximum: const Duration(seconds: 15));
+      verified = result.restored && result.pulses > 0;
+      feedback = !result.restored
+          ? 'Check your Air’s vibration strength in Device.'
+          : '${result.pulses} pulses confirmed.';
+    } on FitbitAirException catch (error) {
+      feedback = error.code == 'CANCELLED'
+          ? 'Ringing stopped.'
+          : '${error.message} (${error.code})';
+    } on MissingPluginException {
+      feedback = 'The Fitbit connection is unavailable in this build.';
+    }
+    if (mounted) {
+      setState(() {
+        _sending = _ringing = _stopping = false;
+        _verified = verified;
+        _result = feedback;
+      });
+    }
+  }
+
   bool _checking = false;
   String? _deviceError;
   int? _signal;
@@ -56,6 +112,7 @@ class _IosRelayPageState extends State<IosRelayPage> {
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(onHide: _stopRing);
     _checkShortcuts();
   }
 
@@ -154,7 +211,10 @@ class _IosRelayPageState extends State<IosRelayPage> {
     ),
     bottomNavigationBar: AirRelayNavigation(
       selectedIndex: _tab,
-      onDestinationSelected: (tab) => setState(() => _tab = tab),
+      onDestinationSelected: (tab) {
+        if (_ringing) _stopRing();
+        setState(() => _tab = tab);
+      },
     ),
   );
 
@@ -205,7 +265,28 @@ class _IosRelayPageState extends State<IosRelayPage> {
                 child: FilledButton.icon(
                   onPressed: _sending || _checking ? null : _tap,
                   icon: const Icon(Icons.vibration),
-                  label: Text(_sending ? 'Sending…' : 'Test vibration'),
+                  label: Text(
+                    _sending && !_ringing ? 'Sending…' : 'Test vibration',
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: _ringing
+                      ? (_stopping ? null : _stopRing)
+                      : (_sending || _checking ? null : _ring),
+                  icon: Icon(
+                    _ringing ? Icons.stop : Icons.notifications_active_outlined,
+                  ),
+                  label: Text(
+                    _stopping
+                        ? 'Stopping…'
+                        : _ringing
+                        ? 'Stop ringing'
+                        : 'Ring for 15 seconds',
+                  ),
                 ),
               ),
               if (_result case final result?) ...[
@@ -230,7 +311,7 @@ class _IosRelayPageState extends State<IosRelayPage> {
                 : 'Automate a vibration',
           ),
           trailing: const Icon(Icons.chevron_right),
-          onTap: () => setState(() => _tab = 1),
+          onTap: _ringing ? null : () => setState(() => _tab = 1),
         ),
       ),
     ];
