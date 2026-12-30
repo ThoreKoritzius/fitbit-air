@@ -5,7 +5,7 @@ app=build/ios/iphoneos/Runner.app
 test -f "$app/Frameworks/App.framework/App"
 test -f "$app/Frameworks/fitbit_air.framework/fitbit_air"
 test ! -e "$app/embedded.mobileprovision"
-xcrun lipo -verify_arch arm64 "$app/Runner"
+xcrun lipo "$app/Runner" -verify_arch arm64
 for intent in TapFitbitAirIntent RingFitbitAirIntent StopFitbitAirIntent; do
   grep -aq "$intent" "$app/Metadata.appintents/extract.actionsdata"
 done
